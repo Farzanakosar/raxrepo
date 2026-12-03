@@ -1,0 +1,555 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAX</title>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
+</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101c25;color:white;font-family:Arial}
+header{height:65px;background:#172b35;display:flex;align-items:center;
+justify-content:space-between;padding:0 18px;border-bottom:2px solid #35d07f}
+.logo{font-size:30px;color:#35d07f;font-weight:900;letter-spacing:3px}
+button{padding:10px 14px;margin:4px;border:0;border-radius:8px;
+background:#35d07f;color:#10251b;font-weight:bold;cursor:pointer}
+button:hover{background:#91ffb9}
+.page{display:none;padding:24px;max-width:1100px;margin:auto}
+.page.active{display:block}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px;margin-top:20px}
+.card{background:#203640;padding:18px;border-radius:14px;border:1px solid #3d5963}
+.emoji{font-size:55px}
+.submenu{display:flex;flex-wrap:wrap;gap:5px;margin:15px 0}
+input,select{padding:10px;border-radius:8px;border:0;margin:5px 0}
+label{display:block;margin-top:12px}
+input[type=color]{width:100%;height:42px}
+#gamePage{display:none;position:relative;height:calc(100vh - 65px);padding:0}
+#gameCanvas{width:100%;height:100%;display:block}
+.hud{position:absolute;top:12px;left:12px;background:#10251ded;
+border:1px solid #35d07f;border-radius:12px;padding:12px;width:260px}
+.hud p{font-size:13px;margin:6px 0}
+.hud button{width:100%;margin:4px 0}
+#message{color:#9affbd;min-height:20px}
+.controls{position:absolute;right:12px;bottom:12px;background:#10251de8;
+padding:12px;border-radius:10px;font-size:13px}
+.panel{background:#203640;padding:18px;border-radius:12px;margin:10px 0}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="logo">RAX</div>
+ <div>
+  <button onclick="showPage('home')">Home</button>
+  <button onclick="showPage('pet')">Pet Simulator</button>
+  <button onclick="openGame('adventure')">Adventure</button>
+ </div>
+ <div id="coinTop">🪙 100</div>
+</header>
+
+<!-- HOME SCREEN -->
+<section id="home" class="page active">
+ <h1>Welcome to RAX!</h1>
+ <p>Explore worlds, adopt pets and enjoy adventures.</p>
+ <div class="cards">
+  <div class="card">
+   <div class="emoji">🌳</div>
+   <h2>Adventure World</h2>
+   <p>Explore the 3D world and meet other characters.</p>
+   <button onclick="openGame('adventure')">Play Now</button>
+  </div>
+  <div class="card">
+   <div class="emoji">🐶</div>
+   <h2>Pet Simulator</h2>
+   <p>Adopt pets, customize characters and complete missions.</p>
+   <button onclick="showPage('pet')">Open Pet Simulator</button>
+  </div>
+ </div>
+</section>
+
+<!-- PET SIMULATOR MENU -->
+<section id="pet" class="page">
+ <h1>🐾 Pet Simulator</h1>
+ <p>Choose what you want to do in your pet world.</p>
+ <div class="cards">
+  <div class="card"><div class="emoji">🐶</div>
+   <h2>Pet Shop</h2><p>Adopt Dog, Cat, Panda or Rabbit.</p>
+   <button onclick="showPetSection('shop')">Open Pet Shop</button></div>
+  <div class="card"><div class="emoji">🎨</div>
+   <h2>Character Creator</h2><p>Change your character's appearance.</p>
+   <button onclick="showPetSection('creator')">Create Character</button></div>
+  <div class="card"><div class="emoji">🐾</div>
+   <h2>Play as Pet</h2><p>Become your favourite animal.</p>
+   <button onclick="showPetSection('play')">Play as Pet</button></div>
+  <div class="card"><div class="emoji">🍖</div>
+   <h2>Pet Food Shop</h2><p>Buy food for your pets.</p>
+   <button onclick="showPetSection('food')">Buy Food</button></div>
+  <div class="card"><div class="emoji">🤖</div>
+   <h2>100 AI World</h2><p>Meet and interact with AI characters.</p>
+   <button onclick="openGame('pet')">Enter AI World</button></div>
+  <div class="card"><div class="emoji">🎯</div>
+   <h2>Pet Missions</h2><p>Collect food and feed your pets.</p>
+   <button onclick="showPetSection('missions')">View Missions</button></div>
+ </div>
+ <div id="petSection"></div>
+ <button onclick="showPage('home')">Back to Home</button>
+</section>
+
+<!-- GAME -->
+<section id="gamePage">
+ <canvas id="gameCanvas"></canvas>
+ <div class="hud">
+  <h2>🌎 RAX World</h2>
+  <p id="worldName">Adventure World</p>
+  <p id="playerType">Character: Human</p>
+  <p id="aiCount">AI Characters: 100</p>
+  <p id="petStats"></p>
+  <p id="message">Explore the world!</p>
+  <button onclick="collectFood()">E - Collect Nearby Food</button>
+  <button onclick="feedPet()">Feed Pet</button>
+  <button onclick="showPage('pet')">Pet Simulator Menu</button>
+  <button onclick="showPage('home')">Exit</button>
+ </div>
+ <div class="controls">
+  <b>Controls</b><br>
+  W A S D = Move<br>
+  SPACE = Jump<br>
+  Mouse = Camera<br>
+  E = Collect / Talk
+ </div>
+</section>
+
+<script>
+const types={
+ Dog:{emoji:"🐶",food:"Bone",price:30,foodPrice:5,color:0xb87542},
+ Cat:{emoji:"🐱",food:"Fish",price:40,foodPrice:6,color:0xf2a15a},
+ Panda:{emoji:"🐼",food:"Bamboo",price:50,foodPrice:7,color:0x222222},
+ Rabbit:{emoji:"🐰",food:"Carrot",price:35,foodPrice:4,color:0xe8d8ca}
+};
+
+let data=JSON.parse(localStorage.getItem("raxSave"))||{
+ coins:100,pets:[],selected:-1,
+ food:{Bone:0,Fish:0,Bamboo:0,Carrot:0}
+};
+let design=JSON.parse(localStorage.getItem("raxDesign"))||{
+ kind:"Human",shirt:"#2878e8",pants:"#26344b",
+ skin:"#ffc18c",eyes:"#111111",hair:"#422819",
+ hairStyle:"short",accessory:"none"
+};
+let worldMode="adventure";
+let collected=0;
+
+function save(){
+ localStorage.setItem("raxSave",JSON.stringify(data));
+ updateCoins();updateStats();
+}
+function updateCoins(){
+ document.getElementById("coinTop").textContent="🪙 "+data.coins;
+}
+function showPage(id){
+ document.querySelectorAll(".page").forEach(x=>x.classList.remove("active"));
+ document.getElementById("gamePage").style.display="none";
+ if(id==="gamePage")document.getElementById("gamePage").style.display="block";
+ else document.getElementById(id).classList.add("active");
+ if(id==="gamePage"&&window.resizeGame)setTimeout(resizeGame,50);
+ if(id==="pet")renderPetSection();
+}
+function showPetSection(name){
+ const box=document.getElementById("petSection");
+ if(name==="shop")renderShop();
+ if(name==="creator")renderCreator();
+ if(name==="food")renderFoodShop();
+ if(name==="play")renderPlayAsPet();
+ if(name==="missions")renderMissions();
+}
+function renderPetSection(){document.getElementById("petSection").innerHTML=""}
+function pet(){return data.pets[data.selected]||null}
+function say(t){
+ const el=document.getElementById("message");
+ if(el)el.textContent=t;
+}
+
+function renderShop(){
+ const box=document.getElementById("petSection");
+ box.innerHTML="<h2>Pet Shop</h2><div class='cards' id='shopCards'></div><h2>My Pets</h2><div class='cards' id='ownedCards'></div>";
+ const shop=document.getElementById("shopCards");
+ Object.keys(types).forEach(name=>{
+  const t=types[name],c=document.createElement("div");
+  c.className="card";
+  c.innerHTML=`<div class="emoji">${t.emoji}</div><h2>${name}</h2><p>${t.price} coins</p>`;
+  const b=document.createElement("button");
+  b.textContent="Adopt "+name;
+  b.onclick=()=>adopt(name);
+  c.appendChild(b);shop.appendChild(c);
+ });
+ const owned=document.getElementById("ownedCards");
+ data.pets.forEach((p,i)=>{
+  const c=document.createElement("div");c.className="card";
+  c.innerHTML=`<h3>${types[p.name].emoji} ${p.name}</h3><p>Level ${p.level}</p><p>Hunger ${p.hunger}/100</p>`;
+  const b=document.createElement("button");
+  b.textContent=data.selected===i?"Selected":"Select";
+  b.onclick=()=>{data.selected=i;save();renderShop();if(window.setPlayerDesign)window.setPlayerDesign();};
+  c.appendChild(b);owned.appendChild(c);
+ });
+}
+function adopt(name){
+ if(data.coins<types[name].price){alert("Coins kam hain!");return;}
+ data.coins-=types[name].price;
+ data.pets.push({name,level:1,xp:0,hunger:50});
+ data.selected=data.pets.length-1;
+ save();renderShop();
+ if(window.setPlayerDesign)window.setPlayerDesign();
+}
+
+function renderCreator(){
+ const box=document.getElementById("petSection");
+ box.innerHTML=`
+ <h2>🎨 Character Creator</h2>
+ <div class="panel">
+ <label>Character Type</label>
+ <select id="kind" onchange="readDesign()">
+ <option>Human</option><option>Dog</option><option>Cat</option><option>Panda</option><option>Rabbit</option></select>
+ <label>Shirt Colour</label><input id="shirt" type="color" value="${design.shirt}" oninput="readDesign()">
+ <label>Pants Colour</label><input id="pants" type="color" value="${design.pants}" oninput="readDesign()">
+ <label>Skin / Body Colour</label><input id="skin" type="color" value="${design.skin}" oninput="readDesign()">
+ <label>Eyes Colour</label><input id="eyes" type="color" value="${design.eyes}" oninput="readDesign()">
+ <label>Hair Colour</label><input id="hair" type="color" value="${design.hair}" oninput="readDesign()">
+ <label>Hair Style</label><select id="hairStyle" onchange="readDesign()">
+ <option value="short">Short Hair</option><option value="spiky">Spiky Hair</option><option value="none">No Hair</option></select>
+ <label>Accessories</label><select id="accessory" onchange="readDesign()">
+ <option value="none">None</option><option value="hat">Hat</option><option value="glasses">Glasses</option></select>
+ <button onclick="saveDesign()">Save Character</button>
+ <button onclick="openGame('pet')">Play Now</button>
+ </div>`;
+ ["kind","hairStyle","accessory"].forEach(id=>{
+  document.getElementById(id).value=design[id];
+ });
+}
+function readDesign(){
+ ["kind","shirt","pants","skin","eyes","hair","hairStyle","accessory"].forEach(id=>{
+  const el=document.getElementById(id);
+  if(el)design[id]=el.value;
+ });
+ localStorage.setItem("raxDesign",JSON.stringify(design));
+ if(window.updatePlayer)window.updatePlayer();
+}
+function saveDesign(){
+ readDesign();
+ say("Character saved!");
+ alert("Character saved!");
+}
+function renderPlayAsPet(){
+ const box=document.getElementById("petSection");
+ box.innerHTML="<h2>🐾 Play as Pet</h2><div class='cards' id='petPlayCards'></div>";
+ const list=document.getElementById("petPlayCards");
+ Object.keys(types).forEach(name=>{
+  const c=document.createElement("div");c.className="card";
+  c.innerHTML=`<div class="emoji">${types[name].emoji}</div><h3>${name}</h3>`;
+  const b=document.createElement("button");
+  b.textContent="Become "+name;
+  b.onclick=()=>{
+   design.kind=name;
+   localStorage.setItem("raxDesign",JSON.stringify(design));
+   if(window.updatePlayer)window.updatePlayer();
+   openGame("pet");
+  };
+  c.appendChild(b);list.appendChild(c);
+ });
+}
+function renderFoodShop(){
+ const box=document.getElementById("petSection");
+ box.innerHTML="<h2>🍖 Pet Food Shop</h2><div class='cards' id='foodCards'></div>";
+ const list=document.getElementById("foodCards");
+ Object.keys(types).forEach(name=>{
+  const t=types[name],c=document.createElement("div");
+  c.className="card";
+  c.innerHTML=`<div class="emoji">${t.emoji}</div><h3>${t.food}</h3>
+  <p>Price: ${t.foodPrice} coins</p><p>Bag: ${data.food[t.food]||0}</p>`;
+  const b=document.createElement("button");
+  b.textContent="Buy Food";
+  b.onclick=()=>{
+   if(data.coins<t.foodPrice){alert("Coins kam hain!");return;}
+   data.coins-=t.foodPrice;
+   data.food[t.food]=(data.food[t.food]||0)+1;
+   save();renderFoodShop();
+  };
+  c.appendChild(b);list.appendChild(c);
+ });
+}
+function renderMissions(){
+ const box=document.getElementById("petSection");
+ const p=pet();
+ if(!p){box.innerHTML="<h2>Adopt a pet first!</h2>";return;}
+ box.innerHTML=`<h2>🎯 ${p.name} Mission</h2>
+ <div class="panel"><p>Collect 5 ${types[p.name].food}.</p>
+ <p>Collected: ${collected}/5</p><p>Reward: 50 Coins + 25 XP</p>
+ <button onclick="openGame('pet')">Start Mission</button></div>`;
+}
+function updateStats(){
+ const p=pet();
+ const el=document.getElementById("petStats");
+ if(el)el.textContent=p?
+ `${p.name} | Level ${p.level} | Hunger ${p.hunger}/100`:"No pet selected";
+}
+function feedPet(){
+ const p=pet();
+ if(!p){say("Pehle pet adopt karo!");return;}
+ const food=types[p.name].food;
+ if(collected<5 && (data.food[food]||0)<1){
+  say("Food collect karo ya Food Shop se khareedo!");return;
+ }
+ if(collected>=5)collected-=5;
+ else data.food[food]--;
+ p.hunger=Math.min(100,p.hunger+25);
+ p.xp+=25;
+ data.coins+=50;
+ if(p.xp>=50){p.xp-=50;p.level++;say("🎉 Pet Level Up!");}
+ else say("Pet fed! +50 coins +25 XP");
+ save();
+}
+function collectFood(){
+ if(!window.collectNearbyFood){say("Game load ho raha hai!");return;}
+ window.collectNearbyFood();
+}
+
+let THREE,scene,camera,renderer,player,aiCharacters=[],foods=[];
+let yaw=0,pitch=-.15,keys={},velocityY=0,onGround=true;
+let petGroup=null;
+import("three").then(T=>{
+ THREE=T;
+ const canvas=document.getElementById("gameCanvas");
+ scene=new T.Scene();
+ scene.background=new T.Color(0x87ceeb);
+ scene.fog=new T.Fog(0x87ceeb,35,120);
+ camera=new T.PerspectiveCamera(70,1,.1,200);
+ renderer=new T.WebGLRenderer({canvas,antialias:true});
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+ renderer.shadowMap.enabled=true;
+ scene.add(new T.HemisphereLight(0xffffff,0x668855,2));
+ const sun=new T.DirectionalLight(0xffffff,2);
+ sun.position.set(10,20,10);scene.add(sun);
+
+ const ground=new T.Mesh(new T.PlaneGeometry(200,200),
+ new T.MeshStandardMaterial({color:0x55a84f}));
+ ground.rotation.x=-Math.PI/2;scene.add(ground);
+ const path=new T.Mesh(new T.PlaneGeometry(10,150),
+ new T.MeshStandardMaterial({color:0xc9ad7a}));
+ path.rotation.x=-Math.PI/2;path.position.set(0,.02,-15);scene.add(path);
+
+ for(let i=0;i<60;i++){
+  let x=(Math.random()-.5)*90,z=(Math.random()-.5)*110;
+  if(Math.abs(x)<7)continue;
+  let trunk=new T.Mesh(new T.CylinderGeometry(.25,.35,2,8),
+   new T.MeshStandardMaterial({color:0x754323}));
+  trunk.position.set(x,1,z);scene.add(trunk);
+  let leaves=new T.Mesh(new T.SphereGeometry(1.5,10,8),
+   new T.MeshStandardMaterial({color:0x187c39}));
+  leaves.position.set(x,3,z);scene.add(leaves);
+ }
+
+ const player=new T.Group();scene.add(player);
+ const bodyMat=new T.MeshStandardMaterial({color:0x2878e8});
+ const pantsMat=new T.MeshStandardMaterial({color:0x26344b});
+ const skinMat=new T.MeshStandardMaterial({color:0xffc18c});
+ const eyeMat=new T.MeshStandardMaterial({color:0x111111});
+ const body=new T.Mesh(new T.BoxGeometry(.9,1.1,.5),bodyMat);
+ body.position.y=1.25;player.add(body);
+ const head=new T.Mesh(new T.BoxGeometry(.75,.75,.75),skinMat);
+ head.position.y=2.15;player.add(head);
+ const legs=[];
+ for(let i=0;i<2;i++){
+  const leg=new T.Mesh(new T.BoxGeometry(.32,.75,.35),pantsMat);
+  leg.position.set(i===0?-.23:.23,.4,0);player.add(leg);legs.push(leg);
+ }
+ const eyes=[];
+ for(let i=0;i<2;i++){
+  const eye=new T.Mesh(new T.SphereGeometry(.065,8,8),eyeMat);
+  eye.position.set(i===0?-.16:.16,2.2,-.39);player.add(eye);eyes.push(eye);
+ }
+ player.position.set(0,0,4);
+ let hair=null,accessory=null;
+
+ function updatePlayer(){
+  bodyMat.color.set(design.kind==="Human"?design.shirt:
+   ({Dog:0xb87542,Cat:0xf2a15a,Panda:0x222222,Rabbit:0xe8d8ca}[design.kind]));
+  pantsMat.color.set(design.kind==="Human"?design.pants:bodyMat.color);
+  skinMat.color.set(design.kind==="Human"?design.skin:bodyMat.color);
+  eyeMat.color.set(design.eyes);
+  if(hair){player.remove(hair);hair=null;}
+  if(accessory){player.remove(accessory);accessory=null;}
+  if(design.kind==="Human"){
+   if(design.hairStyle!=="none"){
+    hair=new T.Mesh(
+     design.hairStyle==="spiky"?new T.ConeGeometry(.48,.5,6):
+     new T.BoxGeometry(.8,.22,.8),
+     new T.MeshStandardMaterial({color:design.hair}));
+    hair.position.y=2.58;player.add(hair);
+   }
+   if(design.accessory==="hat"){
+    accessory=new T.Mesh(new T.CylinderGeometry(.48,.48,.16,12),
+    new T.MeshStandardMaterial({color:0xe43d3d}));
+    accessory.position.y=2.65;player.add(accessory);
+   }
+   if(design.accessory==="glasses"){
+    accessory=new T.Group();
+    for(let i=0;i<2;i++){
+     let ring=new T.Mesh(new T.TorusGeometry(.14,.035,6,12),
+     new T.MeshStandardMaterial({color:0x222222}));
+     ring.position.set(i===0?-.16:.16,2.2,-.42);
+     accessory.add(ring);
+    }
+    player.add(accessory);
+   }
+  }else{
+   for(let i=0;i<2;i++){
+    let ear=new T.Mesh(new T.BoxGeometry(.18,.55,.2),
+    new T.MeshStandardMaterial({color:bodyMat.color}));
+    ear.position.set(i===0?-.25:.25,2.7,0);
+    player.add(ear);
+   }
+  }
+  const pet=document.getElementById("playerType");
+  if(pet)pet.textContent="Character: "+design.kind;
+ }
+ window.updatePlayer=updatePlayer;
+ window.setPlayerDesign=updatePlayer;
+ updatePlayer();
+
+ // 100 AI characters
+ const aiColors=[0xe34b4b,0x4287e8,0xe8c34b,0x9b59b6,0x23a58a,0xe88b45];
+ for(let i=0;i<100;i++){
+  const ai=new T.Group();
+  const color=new T.MeshStandardMaterial({color:aiColors[i%aiColors.length]});
+  const skin=new T.MeshStandardMaterial({color:0xffc18c});
+  let b=new T.Mesh(new T.BoxGeometry(.8,1,.5),color);
+  b.position.y=1.2;ai.add(b);
+  let h=new T.Mesh(new T.BoxGeometry(.7,.7,.7),skin);
+  h.position.y=2;ai.add(h);
+  ai.position.set((Math.random()-.5)*65,0,(Math.random()-.5)*80);
+  ai.userData.target=new T.Vector3((Math.random()-.5)*65,0,(Math.random()-.5)*80);
+  ai.userData.speed=.7+Math.random()*1.5;
+  scene.add(ai);aiCharacters.push(ai);
+ }
+
+ function spawnFood(){
+  foods.forEach(f=>scene.remove(f));foods=[];
+  let p=pet();if(!p)return;
+  for(let i=0;i<20;i++){
+   let group=new T.Group();
+   let color=p.name==="Dog"?0xffffff:p.name==="Cat"?0x62bde8:
+    p.name==="Panda"?0x229944:0xff8c24;
+   let mat=new T.MeshStandardMaterial({color});
+   let shape=new T.Mesh(new T.SphereGeometry(.25,10,8),mat);
+   if(p.name==="Panda")shape.scale.set(.5,1.7,.5);
+   if(p.name==="Rabbit")shape.scale.set(.6,1.5,.6);
+   group.add(shape);
+   group.position.set((Math.random()-.5)*30,.5,-Math.random()*50);
+   scene.add(group);foods.push(group);
+  }
+ }
+ function collectNearbyFood(){
+  let nearest=-1,best=2;
+  foods.forEach((f,i)=>{
+   let d=player.position.distanceTo(f.position);
+   if(d<best){best=d;nearest=i;}
+  });
+  if(nearest<0){say("Food ke paas jao!");return;}
+  scene.remove(foods[nearest]);foods.splice(nearest,1);
+  collected++;
+  say("Food collected! "+collected+"/5");
+  if(foods.length===0)spawnFood();
+  renderMissionsIfOpen();
+ }
+ window.collectNearbyFood=collectNearbyFood;
+ function renderMissionsIfOpen(){
+  let p=pet();
+  if(p&&document.getElementById("petSection").innerHTML.includes("Mission:")){
+   renderMissions();
+  }
+ }
+
+ window.addEventListener("keydown",e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(e.code==="Space")e.preventDefault();
+  if(e.key.toLowerCase()==="e")interact();
+ });
+ window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+ canvas.addEventListener("click",()=>canvas.requestPointerLock());
+ document.addEventListener("mousemove",e=>{
+  if(document.pointerLockElement!==canvas)return;
+  yaw-=e.movementX*.0025;
+  pitch=Math.max(-.7,Math.min(.45,pitch-e.movementY*.002));
+ });
+ window.interact=()=>{
+  let nearest=null,best=4;
+  aiCharacters.forEach(a=>{
+   let d=player.position.distanceTo(a.position);
+   if(d<best){best=d;nearest=a;}
+  });
+  say(nearest?"🤖 AI: Hello! Welcome to RAX! Let's explore!":"AI ke paas jao aur E dabao!");
+ };
+ let clock=new T.Clock();
+ function resizeGame(){
+  let w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+ }
+ window.resizeGame=resizeGame;
+ window.addEventListener("resize",resizeGame);
+ resizeGame();
+ function animate(){
+  requestAnimationFrame(animate);
+  let dt=Math.min(clock.getDelta(),.04);
+  let forward=new T.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+  let right=new T.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+  let move=new T.Vector3();
+  if(keys.w)move.add(forward);
+  if(keys.s)move.sub(forward);
+  if(keys.d)move.add(right);
+  if(keys.a)move.sub(right);
+  if(move.lengthSq()>0){
+   move.normalize();player.position.addScaledVector(move,7*dt);
+   player.rotation.y=Math.atan2(move.x,move.z);
+  }
+  if(keys[" "]&&onGround){velocityY=8;onGround=false;}
+  velocityY-=20*dt;player.position.y+=velocityY*dt;
+  if(player.position.y<0){player.position.y=0;velocityY=0;onGround=true;}
+  aiCharacters.forEach(a=>{
+   let target=a.userData.target.clone().sub(a.position);target.y=0;
+   if(target.length()<1.5){
+    a.userData.target.set((Math.random()-.5)*65,0,(Math.random()-.5)*80);
+   }else{
+    target.normalize();a.position.addScaledVector(target,a.userData.speed*dt);
+    a.rotation.y=Math.atan2(target.x,target.z);
+   }
+  });
+  foods.forEach(f=>{f.rotation.y+=dt;});
+  let offset=new T.Vector3(Math.sin(yaw)*7*Math.cos(pitch),
+   4-Math.sin(pitch)*5,Math.cos(yaw)*7*Math.cos(pitch));
+  camera.position.lerp(player.position.clone().add(offset).add(new T.Vector3(0,1,0)),.12);
+  camera.lookAt(player.position.x,player.position.y+1.3,player.position.z);
+  renderer.render(scene,camera);
+ }
+ animate();
+
+ window.openGame=(mode)=>{
+  worldMode=mode;
+  showPage("gamePage");
+  document.getElementById("worldName").textContent=
+   mode==="pet"?"Pet Simulator World":"Adventure World";
+  document.getElementById("aiCount").textContent="AI Characters: 100";
+  if(mode==="pet"&&pet())spawnFood();
+  updateStats();
+  resizeGame();
+ };
+ updateCoins();updateStats();
+}).catch(e=>{console.error(e);alert("3D game load nahi hua. Internet check karo.");});
+
+updateCoins();
+</script>
+</body>
+</html>
