@@ -1,645 +1,90 @@
 
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>RAX Gaming</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#101923;color:white;font-family:Arial,sans-serif}
-header{height:60px;background:#172b39;border-bottom:2px solid #35d58a;display:flex;align-items:center;justify-content:space-between;padding:0 12px;position:sticky;top:0;z-index:5}
-.logo{font-size:27px;font-weight:900;letter-spacing:4px;color:#42e69a}
-button{border:0;border-radius:10px;padding:12px 16px;background:#39d58b;color:#09251a;font-weight:bold;cursor:pointer;margin:4px}
-.secondary{background:#304956;color:white}
-.page{display:none;max-width:1100px;margin:auto;padding:20px}
-.page.active{display:block}
-h1{font-size:34px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
-.card,.panel{background:#203541;border:1px solid #3b5965;border-radius:16px;padding:18px}
-.emoji{font-size:48px}
-.muted{color:#b8cbd3;line-height:1.5}
-.coins{color:#ffd76a;font-weight:bold}
-input{width:100%;padding:11px;background:#10232e;color:white;border:1px solid #52707c;border-radius:8px}
-#game{display:none;position:fixed;inset:60px 0 0;background:#000;z-index:20}
-#gameCanvas{width:100%;height:100%;display:block;touch-action:none}
-.hud{position:absolute;top:10px;left:10px;background:#10232eea;padding:10px;border-radius:12px;z-index:4;max-width:210px}
-.hud p{font-size:12px;margin:5px 0}
-#miniMap{position:absolute;right:12px;top:12px;width:128px;height:128px;border-radius:50%;background:#172d28eF;border:3px solid white;z-index:4;overflow:hidden;box-shadow:0 2px 12px #0008}
-#miniMap:before{content:"";position:absolute;left:50%;top:8px;bottom:8px;width:27px;transform:translateX(-50%);border-left:2px dashed #aaa;border-right:2px dashed #aaa;background:#444}
-.mapLabel{position:absolute;top:0;left:0;right:0;text-align:center;font-size:9px;z-index:2;color:white;background:#0008;padding:3px}
-.mapDot{position:absolute;width:9px;height:9px;border:1px solid white;border-radius:50%;z-index:3;transform:translate(-50%,-50%)}
-#mapPlayer{background:#18f4a2;width:12px;height:12px}
-#mapFinish{position:absolute;left:50%;top:9px;transform:translateX(-50%);font-size:12px;z-index:2}
-#startOverlay{position:absolute;inset:0;background:#06131acb;display:flex;align-items:center;justify-content:center;z-index:6;text-align:center}
-#startBox{background:#172d3b;padding:25px;border:2px solid #42e69a;border-radius:20px;width:min(90%,350px)}
-#countdown{font-size:55px;font-weight:900;color:#42e69a}
-#touchControls{position:absolute;bottom:12px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 12px;z-index:5;pointer-events:none}
-.touchGroup{display:flex;gap:7px;pointer-events:auto}
-.touchBtn{width:58px;height:58px;border-radius:17px;background:#142b3ddd;color:white;border:2px solid #7af0b6;font-size:21px;touch-action:none;user-select:none;margin:0}
-#pedals{display:flex;flex-direction:column;gap:7px;pointer-events:auto}
-#pedals .touchBtn{width:72px;height:54px;font-size:13px}
-#nitroButton{background:#f2a52e;color:#211300}
-#resultBox{display:none;position:absolute;inset:0;background:#06131adf;z-index:7;align-items:center;justify-content:center;text-align:center}
-#resultInner{background:#172d3b;padding:22px;border:2px solid #42e69a;border-radius:18px;width:min(90%,350px)}
-@media(max-width:600px){
- header{height:55px;padding:0 6px}
- .logo{font-size:21px}
- header button{font-size:11px;padding:8px}
- .page{padding:13px}
- h1{font-size:28px}
- #game{inset:55px 0 0}
- .hud{max-width:165px;padding:7px}
- .hud button{font-size:11px;padding:7px}
- #miniMap{width:108px;height:108px;right:8px;top:8px}
- .touchBtn{width:53px;height:53px}
- #pedals .touchBtn{width:65px;height:50px}
-}
+*{box-sizing:border-box}body{margin:0;background:#101923;color:#fff;font-family:Arial,sans-serif}header{height:64px;background:#172b39;border-bottom:2px solid #35d58a;display:flex;align-items:center;justify-content:space-between;padding:0 16px;position:sticky;top:0;z-index:5}.logo{font-size:28px;font-weight:900;letter-spacing:4px;color:#42e69a}button,input,select{font:inherit}button{border:0;border-radius:10px;padding:11px 15px;background:#39d58b;color:#09251a;font-weight:800;cursor:pointer;margin:4px}button.secondary{background:#304956;color:white}button:disabled{opacity:.45}.coins{font-weight:bold;color:#ffd76a}.page{display:none;max-width:1100px;margin:auto;padding:22px}.page.active{display:block}h1{font-size:clamp(27px,5vw,42px)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}.card,.panel{background:#203541;border:1px solid #3b5965;border-radius:16px;padding:18px}.emoji{font-size:52px}.card h2{margin:8px 0}.muted{color:#b8cbd3;line-height:1.5}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.panel{margin:14px 0}label{display:block;margin:12px 0 5px}input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #52707c;background:#10232e;color:white}.color{height:44px;padding:3px}#game{display:none;position:fixed;inset:64px 0 0;background:#75bce7}#view{width:100%;height:100%;display:block;touch-action:none}.hud{position:absolute;left:10px;top:10px;width:min(270px,70vw);background:#10232ee8;padding:12px;border-radius:12px;border:1px solid #49e6a0}.hud p{margin:5px 0;font-size:13px}.hud button{width:100%;margin:3px 0}.controls{position:absolute;right:12px;bottom:12px;display:flex;gap:8px;align-items:end}.pad{display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(2,48px);gap:5px}.pad button,.action button{background:#10232edb;color:white;border:1px solid #8bdcba;font-size:20px;touch-action:none;margin:0;padding:4px}.pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}.action{display:flex;flex-direction:column;gap:7px}.action button{font-size:13px;padding:12px}.hidden{display:none!important}.small{font-size:12px;color:#b8cbd3}.bar{height:9px;background:#52646c;border-radius:10px;overflow:hidden}.bar span{display:block;height:100%;background:#3be49a;width:50%}
+@media(max-width:600px){header{padding:0 9px;height:56px}header button{padding:8px;font-size:12px}#game{inset:56px 0 0}.page{padding:15px}.controls{right:8px;bottom:8px}.pad{grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px)}.hud{width:190px;padding:8px}.hud h3{margin:4px 0}.hud button{font-size:11px;padding:8px}}
 </style>
 </head>
 <body>
-
-<header>
- <div class="logo">RAX</div>
- <div>
-  <button class="secondary" onclick="go('home')">Home</button>
-  <button class="secondary" onclick="go('pets')">Pets</button>
- </div>
- <div class="coins" id="coinLabel">🪙 100</div>
-</header>
+<header><div class="logo">RAX</div><div class="row" style="flex:0;gap:3px"><button class="secondary" onclick="go('home')">Home</button><button class="secondary" onclick="go('petmenu')">Pets</button></div><div class="coins" id="coinLabel">🪙 100</div></header>
 
 <section id="home" class="page active">
- <h1>Welcome to RAX!</h1>
- <p class="muted">Explore, play with pets and race against other drivers!</p>
- <div class="cards">
-  <div class="card">
-   <div class="emoji">🌳</div><h2>Adventure World</h2>
-   <p class="muted">Explore the world with touch controls.</p>
-   <button onclick="startWorld('adventure')">Play Adventure</button>
-  </div>
-  <div class="card">
-   <div class="emoji">🐾</div><h2>Pet Simulator</h2>
-   <p class="muted">Adopt and play with your pets.</p>
-   <button onclick="go('pets')">Open Pets</button>
-  </div>
-  <div class="card">
-   <div class="emoji">🏎️</div><h2>Racing Mode</h2>
-   <p class="muted">3D racing against five computer drivers. Win coins!</p>
-   <button onclick="startWorld('race')">Open Racing</button>
-  </div>
- </div>
- <div class="panel">
-  <h3>Player Profile</h3>
-  <input id="playerName" placeholder="Enter player name">
-  <button onclick="saveName()">Save Name</button>
- </div>
-</section>
-
-<section id="pets" class="page">
- <h1>🐾 Pet Simulator</h1>
- <div class="cards">
-  <div class="card"><div class="emoji">🐶</div><h2>Dog</h2><button onclick="adopt('Dog',30)">Adopt · 30 coins</button></div>
-  <div class="card"><div class="emoji">🐱</div><h2>Cat</h2><button onclick="adopt('Cat',40)">Adopt · 40 coins</button></div>
-  <div class="card"><div class="emoji">🐼</div><h2>Panda</h2><button onclick="adopt('Panda',50)">Adopt · 50 coins</button></div>
-  <div class="card"><div class="emoji">🐰</div><h2>Rabbit</h2><button onclick="adopt('Rabbit',35)">Adopt · 35 coins</button></div>
- </div>
- <div class="panel"><h3>Your Pets</h3><p id="ownedPets">No pets yet.</p></div>
- <button class="secondary" onclick="go('home')">Back Home</button>
-</section>
-
-<div id="game">
- <canvas id="gameCanvas"></canvas>
-
- <div class="hud">
-  <h3 id="worldTitle">RAX Racing</h3>
-  <p id="gameInfo">Ready to race?</p>
-  <p id="raceHud">Distance: 0 / 1000m</p>
-  <p id="gameMessage">Press Start Race!</p>
-  <button id="nitroButton" onclick="nitro()">⚡ NITRO (3)</button>
-  <button onclick="exitGame()">Exit Game</button>
- </div>
-
- <div id="miniMap">
-  <div class="mapLabel">RACE MAP</div>
-  <div id="mapFinish">🏁</div>
-  <div id="mapPlayer" class="mapDot" style="left:50%;top:94%"></div>
-  <div id="mapBots"></div>
- </div>
-
- <div id="startOverlay">
-  <div id="startBox">
-   <h1>🏁 RAX RACING</h1>
-   <p>Race against 5 computer drivers!</p>
-   <p>🥇 1st: 100 coins</p>
-   <p>🥈 2nd: 50 coins</p>
-   <p>🥉 3rd: 30 coins</p>
-   <div id="countdown"></div>
-   <button id="startButton" onclick="startRace()">START RACE</button>
-  </div>
- </div>
-
- <div id="resultBox">
-  <div id="resultInner">
-   <h1 id="resultTitle">🏆 Race Finished!</h1>
-   <p id="resultText"></p>
-   <button onclick="startWorld('race')">Race Again</button>
-   <button class="secondary" onclick="exitGame()">Home</button>
-  </div>
- </div>
-
- <div id="touchControls">
-  <div class="touchGroup">
-   <button class="touchBtn" data-control="left">◀</button>
-   <button class="touchBtn" data-control="right">▶</button>
-  </div>
-  <div id="pedals">
-   <button class="touchBtn" data-control="up">▲ GAS</button>
-   <button class="touchBtn" data-control="down">▼ BRAKE</button>
-  </div>
- </div>
+<h1>Welcome to RAX!</h1><p class="muted">Explore, adopt pets, race and earn coins. Play on desktop or mobile.</p>
+<div class="cards">
+<div class="card"><div class="emoji">🌳</div><h2>Adventure World</h2><p class="muted">Explore the world, meet wandering characters and collect food.</p><button onclick="startWorld('adventure')">Play Adventure</button></div>
+<div class="card"><div class="emoji">🐾</div><h2>Pet Simulator</h2><p class="muted">Adopt pets, customize your avatar, feed pets and complete missions.</p><button onclick="go('petmenu')">Open Pet Simulator</button></div>
+<div class="card"><div class="emoji">🏎️</div><h2>Racing Mode</h2><p class="muted">Race against computer racers, finish first and win coins.</p><button onclick="startWorld('race')">Start Racing</button></div>
 </div>
+<div class="panel"><b>Player account</b><div class="row"><div><label>Player name</label><input id="playerName" placeholder="Enter your player name" maxlength="22"></div><div><label>Choose a look</label><select id="look"><option>Human</option><option>Dog</option><option>Cat</option><option>Panda</option><option>Rabbit</option></select></div></div><button onclick="saveProfile()">Save Player</button><p class="small">Owner profile name: Ahmed Rax. This demo uses a local name check only; it is not secure account authentication.</p></div>
+</section>
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<section id="petmenu" class="page">
+<h1>🐾 Pet Simulator</h1><div class="cards">
+<div class="card"><div class="emoji">🏪</div><h2>Pet Shop</h2><p class="muted">Adopt a Dog, Cat, Panda or Rabbit.</p><button onclick="go('shop')">Open Pet Shop</button></div>
+<div class="card"><div class="emoji">🎨</div><h2>Character Creator</h2><p class="muted">Change outfit, colours, hair and accessories.</p><button onclick="go('creator')">Customize</button></div>
+<div class="card"><div class="emoji">🐶</div><h2>Play as Pet</h2><p class="muted">Choose an animal avatar and explore.</p><button onclick="go('playpet')">Choose Pet Avatar</button></div>
+<div class="card"><div class="emoji">🍖</div><h2>Food Shop</h2><p class="muted">Buy food for your selected pet.</p><button onclick="go('foodshop')">Buy Food</button></div>
+<div class="card"><div class="emoji">🎯</div><h2>Missions</h2><p class="muted">Collect five food items and feed your pet.</p><button onclick="go('missions')">View Missions</button></div>
+<div class="card"><div class="emoji">🌎</div><h2>Pet World</h2><p class="muted">Walk around with 100 wandering game characters.</p><button onclick="startWorld('pet')">Enter Pet World</button></div>
+</div><button class="secondary" onclick="go('home')">Back Home</button></section>
+
+<section id="shop" class="page"><h1>Pet Shop</h1><div class="cards" id="petCards"></div><div class="panel"><b>Your pets</b><div id="ownedPets" class="muted"></div></div><button class="secondary" onclick="go('petmenu')">Back</button></section>
+<section id="creator" class="page"><h1>🎨 Character Creator</h1><div class="panel">
+<label>Avatar type</label><select id="avatarType"><option>Human</option><option>Dog</option><option>Cat</option><option>Panda</option><option>Rabbit</option></select>
+<div class="row"><div><label>Shirt colour</label><input class="color" id="shirt" type="color" value="#2878e8"></div><div><label>Pants colour</label><input class="color" id="pants" type="color" value="#26344b"></div></div>
+<div class="row"><div><label>Skin / body colour</label><input class="color" id="skin" type="color" value="#ffc18c"></div><div><label>Hair colour</label><input class="color" id="hair" type="color" value="#422819"></div></div>
+<label>Hair style</label><select id="hairStyle"><option>Short</option><option>Spiky</option><option>None</option></select><label>Accessory</label><select id="accessory"><option>None</option><option>Hat</option><option>Glasses</option></select>
+<button onclick="saveCreator()">Save Character</button><button onclick="startWorld('pet')">Play</button></div><button class="secondary" onclick="go('petmenu')">Back</button></section>
+<section id="playpet" class="page"><h1>Play as Pet</h1><div class="cards" id="playCards"></div><button class="secondary" onclick="go('petmenu')">Back</button></section>
+<section id="foodshop" class="page"><h1>🍖 Food Shop</h1><div class="cards" id="foodCards"></div><button class="secondary" onclick="go('petmenu')">Back</button></section>
+<section id="missions" class="page"><h1>🎯 Pet Mission</h1><div class="panel"><p id="missionText">Adopt a pet first.</p><p id="missionProgress">Collected: 0 / 5</p><button onclick="startWorld('pet')">Start mission in Pet World</button><button onclick="feedPet()">Feed selected pet</button></div><button class="secondary" onclick="go('petmenu')">Back</button></section>
+
+<div id="game"><canvas id="view"></canvas><div class="hud"><h3 id="worldTitle">RAX World</h3><p id="gameInfo">WASD / touch to move</p><p id="raceInfo"></p><p id="gameMsg">Have fun!</p><button id="jumpBtn" onclick="jump()">Jump</button><button onclick="collect()">E · Collect / Interact</button><button onclick="go('home')">Exit World</button></div>
+<div class="controls"><div class="pad"><button class="up" data-key="up">▲</button><button class="left" data-key="left">◀</button><button class="down" data-key="down">▼</button><button class="right" data-key="right">▶</button></div><div class="action"><button onclick="jump()">JUMP</button><button onclick="collect()">ACTION</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
-
-let data=JSON.parse(localStorage.getItem("raxSave")||"null")||{
- coins:100,name:"Player",pets:[]
-};
-
-let scene,camera,renderer,playerCar;
-let bots=[];
-let trees=[];
-let lines=[];
-let keys={};
-let world="race";
-let speed=0;
-let distance=0;
-let nitroCount=3;
-let nitroUntil=0;
-let raceActive=false;
-let raceFinished=false;
-let countdownActive=false;
-let lastTime=0;
-let finishOrder=[];
-let animationId=null;
-
-const TRACK_LENGTH=1000;
-const botColors=[0xff3434,0xffcc00,0x249bff,0xb45aff,0xffffff];
-
-function save(){
- localStorage.setItem("raxSave",JSON.stringify(data));
- $("coinLabel").textContent="🪙 "+data.coins;
- $("ownedPets").textContent=data.pets.join(", ")||"No pets yet.";
-}
-
-function go(id){
- exitGame();
- document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
- $(id).classList.add("active");
-}
-
-function saveName(){
- data.name=$("playerName").value.trim()||"Player";
- save();
- alert("Name saved!");
-}
-
-function adopt(name,price){
- if(data.pets.includes(name)){alert("You already own this pet!");return}
- if(data.coins<price){alert("Not enough coins!");return}
- data.coins-=price;
- data.pets.push(name);
- save();
-}
-
-function makeCar(color){
- const car=new THREE.Group();
-
- const body=new THREE.Mesh(
-  new THREE.BoxGeometry(2,0.8,3.8),
-  new THREE.MeshStandardMaterial({color,metalness:.25,roughness:.35})
- );
- body.position.y=.8;
- body.castShadow=true;
- car.add(body);
-
- const cabin=new THREE.Mesh(
-  new THREE.BoxGeometry(1.4,.7,1.8),
-  new THREE.MeshStandardMaterial({color:0x17364c,metalness:.2,roughness:.2})
- );
- cabin.position.set(0,1.45,-.15);
- car.add(cabin);
-
- const glass=new THREE.Mesh(
-  new THREE.BoxGeometry(1.2,.35,.08),
-  new THREE.MeshStandardMaterial({color:0x9beaff})
- );
- glass.position.set(0,1.55,.77);
- car.add(glass);
-
- const wheels=new THREE.MeshStandardMaterial({color:0x111111});
- for(const x of [-1,1]){
-  for(const z of [-1.2,1.2]){
-   const wheel=new THREE.Mesh(
-    new THREE.CylinderGeometry(.42,.42,.25,16),
-    wheels
-   );
-   wheel.rotation.z=Math.PI/2;
-   wheel.position.set(x,.43,z);
-   car.add(wheel);
-  }
- }
- return car;
-}
-
-function makeTree(x,z){
- const group=new THREE.Group();
-
- const trunk=new THREE.Mesh(
-  new THREE.CylinderGeometry(.25,.4,3,8),
-  new THREE.MeshStandardMaterial({color:0x79502d})
- );
- trunk.position.y=1.5;
- group.add(trunk);
-
- const leaves=new THREE.Mesh(
-  new THREE.ConeGeometry(2.2,5,8),
-  new THREE.MeshStandardMaterial({color:0x147d39})
- );
- leaves.position.y=5;
- group.add(leaves);
-
- group.position.set(x,0,z);
- scene.add(group);
- trees.push(group);
-}
-
-function setupWorld(){
- scene=new THREE.Scene();
- scene.background=new THREE.Color(0x83c9ef);
- scene.fog=new THREE.Fog(0x83c9ef,50,260);
-
- camera=new THREE.PerspectiveCamera(70,innerWidth/(innerHeight-60),.1,700);
-
- renderer=new THREE.WebGLRenderer({
-  canvas:$("gameCanvas"),antialias:true
- });
- renderer.setPixelRatio(Math.min(devicePixelRatio,2));
- renderer.setSize(innerWidth,innerHeight-60);
- renderer.shadowMap.enabled=true;
-
- scene.add(new THREE.HemisphereLight(0xffffff,0x536b3c,2));
-
- const sun=new THREE.DirectionalLight(0xffffff,2);
- sun.position.set(-20,40,20);
- sun.castShadow=true;
- scene.add(sun);
-
- const ground=new THREE.Mesh(
-  new THREE.PlaneGeometry(600,1800),
-  new THREE.MeshStandardMaterial({color:0x398b45})
- );
- ground.rotation.x=-Math.PI/2;
- ground.position.set(0,-.15,-500);
- scene.add(ground);
-
- if(world==="race")setupRaceTrack();
- else setupAdventure();
-
- playerCar=world==="race"?makeCar(0x16e69a):makeCar(0x2878e8);
- playerCar.position.set(0,0,5);
- scene.add(playerCar);
-
- camera.position.set(0,6,14);
- camera.lookAt(0,1,-5);
-}
-
-function setupRaceTrack(){
- const road=new THREE.Mesh(
-  new THREE.PlaneGeometry(18,1200),
-  new THREE.MeshStandardMaterial({color:0x343940})
- );
- road.rotation.x=-Math.PI/2;
- road.position.set(0,0,-500);
- scene.add(road);
-
- const white=new THREE.MeshStandardMaterial({color:0xffffff});
- for(let z=-1090;z<100;z+=12){
-  const line=new THREE.Mesh(new THREE.BoxGeometry(.25,.04,5),white);
-  line.position.set(0,.03,z);
-  scene.add(line);
-  lines.push(line);
- }
-
- for(let z=-1080;z<100;z+=18){
-  for(const side of [-1,1]){
-   const curb=new THREE.Mesh(
-    new THREE.BoxGeometry(.7,.18,8),
-    new THREE.MeshStandardMaterial({color:Math.floor(z/18)%2?0xffffff:0xff3030})
-   );
-   curb.position.set(side*9.3,.08,z);
-   scene.add(curb);
-  }
- }
-
- // Finish gate
- const finishLine=new THREE.Mesh(
-  new THREE.BoxGeometry(18,.08,2),
-  white
- );
- finishLine.position.set(0,.1,-995);
- scene.add(finishLine);
-
- const sign=new THREE.Mesh(
-  new THREE.BoxGeometry(18,3,.5),
-  new THREE.MeshStandardMaterial({color:0x172b39})
- );
- sign.position.set(0,5,-995);
- scene.add(sign);
-
- for(let i=0;i<18;i++){
-  const tile=new THREE.Mesh(
-   new THREE.BoxGeometry(1,.1,1),
-   new THREE.MeshStandardMaterial({color:i%2?0x111111:0xffffff})
-  );
-  tile.position.set(-8.5+i,.18,-995);
-  scene.add(tile);
- }
-
- for(let z=-1090;z<100;z+=18){
-  makeTree(-13-Math.random()*5,z);
-  makeTree(13+Math.random()*5,z);
- }
-
- // Five bots in separate lanes
- for(let i=0;i<5;i++){
-  const car=makeCar(botColors[i]);
-  const lane=[-5,-2.5,0,2.5,5][i];
-  car.position.set(lane,0,7+i*3);
-  scene.add(car);
-  bots.push({
-   mesh:car,
-   progress:0,
-   lane,
-   maxSpeed:22+Math.random()*12,
-   acceleration:5+Math.random()*4,
-   finished:false
-  });
- }
-}
-
-function setupAdventure(){
- for(let z=-200;z<100;z+=18){
-  makeTree(-12-Math.random()*5,z);
-  makeTree(12+Math.random()*5,z);
- }
- const path=new THREE.Mesh(
-  new THREE.PlaneGeometry(8,500),
-  new THREE.MeshStandardMaterial({color:0xb89a65})
- );
- path.rotation.x=-Math.PI/2;
- path.position.y=.02;
- scene.add(path);
-}
-
-function startWorld(mode){
- world=mode;
- speed=0;
- distance=0;
- nitroCount=3;
- nitroUntil=0;
- raceActive=false;
- raceFinished=false;
- countdownActive=false;
- finishOrder=[];
- bots=[];
- trees=[];
- lines=[];
- keys={};
-
- $("game").style.display="block";
- $("startOverlay").style.display=mode==="race"?"flex":"none";
- $("resultBox").style.display="none";
- $("miniMap").style.display=mode==="race"?"block":"none";
- $("nitroButton").style.display=mode==="race"?"block":"none";
- $("nitroButton").disabled=false;
- $("nitroButton").textContent="⚡ NITRO (3)";
- $("worldTitle").textContent=mode==="race"?"🏎️ RAX 3D RACING":"🌳 RAX "+mode.toUpperCase();
- $("gameMessage").textContent=mode==="race"?"Press START RACE!":"Explore with touch controls.";
-
- setupWorld();
- updateMiniMap();
- lastTime=performance.now();
- if(animationId)cancelAnimationFrame(animationId);
- animate(lastTime);
-}
-
-async function startRace(){
- if(countdownActive||raceActive)return;
- countdownActive=true;
- $("startButton").disabled=true;
-
- for(const n of ["3","2","1","GO!"]){
-  $("countdown").textContent=n;
-  await new Promise(resolve=>setTimeout(resolve,800));
- }
- $("countdown").textContent="";
- $("startOverlay").style.display="none";
- countdownActive=false;
- raceActive=true;
- $("gameMessage").textContent="🏁 GO! Beat the five bots!";
-}
-
-function nitro(){
- if(!raceActive||raceFinished||nitroCount<=0)return;
- nitroCount--;
- nitroUntil=performance.now()+3000;
- $("nitroButton").textContent="⚡ NITRO ("+nitroCount+")";
- $("gameMessage").textContent="NITRO BOOST ACTIVATED!";
-}
-
-function recordFinish(id){
- if(finishOrder.includes(id))return;
- finishOrder.push(id);
-}
-
-function finishPlayer(){
- if(raceFinished)return;
- raceFinished=true;
- raceActive=false;
- recordFinish("player");
-
- const place=finishOrder.indexOf("player")+1;
- const prize=place===1?100:place===2?50:place===3?30:0;
-
- data.coins=Math.min(1000,data.coins+prize);
- save();
-
- $("resultTitle").textContent=
-  place===1?"🥇 FIRST PLACE!":
-  place===2?"🥈 SECOND PLACE!":
-  place===3?"🥉 THIRD PLACE!":"🏁 RACE FINISHED!";
-
- $("resultText").innerHTML=
-  "Your position: <b>"+place+"</b><br><br>"+
-  "Prize earned: <b>"+prize+" coins</b><br>"+
-  "🥇 First: 100 coins<br>"+
-  "🥈 Second: 50 coins<br>"+
-  "🥉 Third: 30 coins";
-
- $("resultBox").style.display="flex";
-}
-
-function updateMiniMap(){
- $("mapBots").innerHTML="";
- const playerY=94-(distance/TRACK_LENGTH)*82;
- $("mapPlayer").style.top=Math.max(12,Math.min(94,playerY))+"%";
-
- bots.forEach((bot,i)=>{
-  const dot=document.createElement("div");
-  dot.className="mapDot";
-  dot.style.background="#"+botColors[i].toString(16).padStart(6,"0");
-  dot.style.left=(50+[-10,-5,5,10,0][i])+"%";
-  dot.style.top=Math.max(12,94-(bot.progress/TRACK_LENGTH)*82)+"%";
-  $("mapBots").appendChild(dot);
- });
-}
-
-function updateRace(dt,time){
- if(!raceActive)return;
-
- let targetSpeed=keys.up?42:0;
- if(time<nitroUntil)targetSpeed=58;
- if(keys.down)targetSpeed=0;
-
- if(speed<targetSpeed)speed=Math.min(targetSpeed,speed+28*dt);
- else speed=Math.max(targetSpeed,speed-40*dt);
-
- if(keys.left)playerCar.position.x-=12*dt;
- if(keys.right)playerCar.position.x+=12*dt;
- playerCar.position.x=Math.max(-7,Math.min(7,playerCar.position.x));
- playerCar.rotation.z=keys.left?.12:keys.right?-.12:0;
-
- distance+=speed*dt;
- playerCar.position.z=5-distance;
-
- // Bots independently accelerate and compete with the player
- bots.forEach((bot,i)=>{
-  if(bot.finished)return;
-
-  const boost=bot.progress<distance-80?1.12:1;
-  bot.progress+=bot.maxSpeed*boost*dt;
-
-  if(bot.progress>=TRACK_LENGTH){
-   bot.progress=TRACK_LENGTH;
-   bot.finished=true;
-   recordFinish("bot"+i);
-  }
-
-  bot.mesh.position.z=7+i*3-bot.progress;
-  bot.mesh.position.x=bot.lane+Math.sin(time/1000+i)*.35;
- });
-
- lines.forEach(line=>{
-  line.position.z+=speed*dt;
-  if(line.position.z>playerCar.position.z+30)line.position.z-=1200;
- });
-
- trees.forEach(tree=>{
-  tree.position.z+=speed*dt;
-  if(tree.position.z>playerCar.position.z+30)tree.position.z-=1200;
- });
-
- if(distance>=TRACK_LENGTH)finishPlayer();
-
- const kmh=Math.floor(speed*4);
- $("raceHud").textContent="🏁 "+Math.floor(Math.min(distance,1000))+" / 1000m · "+kmh+" km/h";
-
- updateMiniMap();
-
- camera.position.x+=(playerCar.position.x*.45-camera.position.x)*dt*4;
- camera.position.y=6;
- camera.position.z=playerCar.position.z+12;
- camera.lookAt(playerCar.position.x,1,playerCar.position.z-10);
-}
-
-function updateAdventure(dt){
- const movement=10*dt;
- if(keys.left)playerCar.position.x-=movement;
- if(keys.right)playerCar.position.x+=movement;
- if(keys.up)playerCar.position.z-=movement;
- if(keys.down)playerCar.position.z+=movement;
-
- camera.position.set(playerCar.position.x,6,playerCar.position.z+12);
- camera.lookAt(playerCar.position.x,1,playerCar.position.z-5);
-}
-
-function animate(time){
- if($("game").style.display==="none")return;
- const dt=Math.min((time-lastTime)/1000,.05);
- lastTime=time;
-
- if(world==="race")updateRace(dt,time);
- else updateAdventure(dt);
-
- if(renderer)renderer.render(scene,camera);
- animationId=requestAnimationFrame(animate);
-}
-
-function exitGame(){
- $("game").style.display="none";
- raceActive=false;
- countdownActive=false;
- keys={};
- if(animationId)cancelAnimationFrame(animationId);
-}
-
-document.addEventListener("keydown",e=>{
- const map={
-  ArrowUp:"up",w:"up",
-  ArrowDown:"down",s:"down",
-  ArrowLeft:"left",a:"left",
-  ArrowRight:"right",d:"right"
- };
- if(map[e.key])keys[map[e.key]]=true;
- if(e.key==="Shift")nitro();
-});
-
-document.addEventListener("keyup",e=>{
- const map={
-  ArrowUp:"up",w:"up",
-  ArrowDown:"down",s:"down",
-  ArrowLeft:"left",a:"left",
-  ArrowRight:"right",d:"right"
- };
- if(map[e.key])keys[map[e.key]]=false;
-});
-
-document.querySelectorAll("[data-control]").forEach(button=>{
- const key=button.dataset.control;
-
- button.addEventListener("pointerdown",e=>{
-  e.preventDefault();
-  keys[key]=true;
-  button.setPointerCapture(e.pointerId);
- });
-
- function release(){keys[key]=false}
- button.addEventListener("pointerup",release);
- button.addEventListener("pointercancel",release);
- button.addEventListener("lostpointercapture",release);
-});
-
-window.addEventListener("resize",()=>{
- if(renderer&&camera&&$("game").style.display!=="none"){
-  camera.aspect=innerWidth/(innerHeight-60);
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight-60);
- }
-});
-
-save();
-</script>
-</body>
-</html>
+const petInfo={Dog:{emoji:'🐶',food:'Bone',price:30,foodPrice:5},Cat:{emoji:'🐱',food:'Fish',price:40,foodPrice:6},Panda:{emoji:'🐼',food:'Bamboo',price:50,foodPrice:7},Rabbit:{emoji:'🐰',food:'Carrot',price:35,foodPrice:4}};
+let save=JSON.parse(localStorage.getItem('raxGameSave')||'null')||{coins:100,pets:[],selected:-1,food:{Bone:0,Fish:0,Bamboo:0,Carrot:0},name:'Player',avatar:'Human',collected:0};
+let world='adventure',x=0,z=0,dir=0,vy=0,ground=true,keys={},last=0,elapsed=0,finished=false,ai=[],items=[],raceTime=0;
+const ownerName='Ahmed Rax',COIN_CAP=1000;
+function persist(){localStorage.setItem('raxGameSave',JSON.stringify(save));$('coinLabel').textContent='🪙 '+(isOwner()? '∞':save.coins)}
+function isOwner(){return save.name.trim().toLowerCase()===ownerName.toLowerCase()}
+function spend(n){if(isOwner())return true;if(save.coins<n)return false;save.coins-=n;persist();return true}
+function earn(n){save.coins=isOwner()?save.coins:Math.min(COIN_CAP,save.coins+n);persist()}
+function go(id){$('game').style.display='none';document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));$(id).classList.add('active');if(id==='shop')renderShop();if(id==='foodshop')renderFood();if(id==='playpet')renderPlay();if(id==='missions')renderMission();persist()}
+function saveProfile(){save.name=$('playerName').value.trim()||'Player';save.avatar=$('look').value;persist();alert('Player saved! '+(isOwner()?'Owner coins: unlimited':'Coin limit: 1000'))}
+function renderShop(){$('petCards').innerHTML='';Object.entries(petInfo).forEach(([n,p])=>{$('petCards').innerHTML+=`<div class="card"><div class="emoji">${p.emoji}</div><h2>${n}</h2><p>${p.price} coins</p><button onclick="adopt('${n}')">Adopt</button></div>`});$('ownedPets').innerHTML=save.pets.map((p,i)=>`${petInfo[p.name].emoji} ${p.name} · Lv ${p.level} <button onclick="selectPet(${i})">Select</button>`).join('')||'No pets yet.'}
+function adopt(n){if(!spend(petInfo[n].price)){alert('Not enough coins!');return}save.pets.push({name:n,level:1,xp:0,hunger:50});save.selected=save.pets.length-1;persist();renderShop()}
+function selectPet(i){save.selected=i;persist();renderShop()}
+function renderPlay(){$('playCards').innerHTML=Object.entries(petInfo).map(([n,p])=>`<div class="card"><div class="emoji">${p.emoji}</div><h2>${n}</h2><button onclick="chooseAvatar('${n}')">Play as ${n}</button></div>`).join('')}
+function chooseAvatar(n){save.avatar=n;$('look').value=n;persist();startWorld('pet')}
+function saveCreator(){save.avatar=$('avatarType').value;save.design={shirt:$('shirt').value,pants:$('pants').value,skin:$('skin').value,hair:$('hair').value,hairStyle:$('hairStyle').value,accessory:$('accessory').value};persist();alert('Character saved!')}
+function renderFood(){$('foodCards').innerHTML=Object.entries(petInfo).map(([n,p])=>`<div class="card"><div class="emoji">${p.emoji}</div><h2>${p.food}</h2><p>Price ${p.foodPrice} · Bag ${save.food[p.food]||0}</p><button onclick="buyFood('${p.food}',${p.foodPrice})">Buy food</button></div>`).join('')}
+function buyFood(f,c){if(!spend(c)){alert('Not enough coins!');return}save.food[f]=(save.food[f]||0)+1;persist();renderFood()}
+function selectedPet(){return save.pets[save.selected]}
+function renderMission(){let p=selectedPet();$('missionText').textContent=p?`Collect 5 ${petInfo[p.name].food}, then feed your ${p.name}. Reward: 50 coins + XP.`:'Adopt a pet first.';$('missionProgress').textContent=`Collected: ${save.collected}/5`}
+function feedPet(){let p=selectedPet();if(!p){alert('Adopt a pet first!');return}let f=petInfo[p.name].food;if(save.collected>=5)save.collected-=5;else if(save.food[f]>0)save.food[f]--;else{alert('Collect or buy '+f+' first!');return}p.hunger=Math.min(100,p.hunger+25);p.xp+=25;if(p.xp>=50){p.level++;p.xp-=50}earn(50);persist();renderMission();alert('Pet fed! +50 coins and XP')}
+const canvas=$('view'),ctx=canvas.getContext('2d');
+function resize(){canvas.width=innerWidth*devicePixelRatio;canvas.height=(innerHeight-64)*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)}
+addEventListener('resize',resize);
+function startWorld(mode){world=mode;x=0;z=0;dir=0;elapsed=0;finished=false;ai=[];items=[];$('game').style.display='block';document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));resize();$('worldTitle').textContent=mode==='race'?'🏁 RAX Racing':'🌎 '+(mode==='pet'?'Pet Simulator':'Adventure World');$('jumpBtn').style.display=mode==='race'?'none':'block';$('gameMsg').textContent=mode==='race'?'Race to the finish line!':'Explore the world!';$('raceInfo').textContent=mode==='race'?'Finish line: 1000m · Prize: 100 coins':'';for(let i=0;i<12;i++)ai.push({x:(Math.random()-.5)*500,z:Math.random()*900+80,s:mode==='race'?2.5+Math.random()*2:0.4+Math.random(),col:['#ff5353','#ffcf44','#4ed5ff','#c77cff'][i%4]});for(let i=0;i<24;i++)items.push({x:(Math.random()-.5)*700,z:Math.random()*900+30,got:false});persist()}
+function jump(){if(ground&&world!=='race'){vy=7;ground=false}}
+function collect(){let near=items.find(o=>!o.got&&Math.hypot(o.x-x,o.z-z)<45);if(near){near.got=true;if(world==='pet'){save.collected++;persist();$('gameMsg').textContent='Food collected '+save.collected+'/5'}else{earn(5);$('gameMsg').textContent='Collected bonus +5 coins'}}else $('gameMsg').textContent='Move closer to an item or another character!'}
+function move(k,on){keys[k]=on}
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();move(k,true)});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>move(k,false)))});
+addEventListener('keydown',e=>{let m={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};if(m[e.key])keys[m[e.key]]=true;if(e.code==='Space')jump();if(e.key.toLowerCase()==='e')collect()});
+addEventListener('keyup',e=>{let m={w:'up',ArrowUp:'up',s:'down',ArrowDown:'down',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};if(m[e.key])keys[m[e.key]]=false});
+function draw(){let w=innerWidth,h=innerHeight-64;ctx.clearRect(0,0,w,h);ctx.fillStyle=world==='race'?'#596a78':'#69b95a';ctx.fillRect(0,0,w,h);if(world==='race'){ctx.fillStyle='#333943';ctx.fillRect(w*.2,0,w*.6,h);ctx.strokeStyle='white';ctx.setLineDash([25,22]);ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(w/2,0);ctx.lineTo(w/2,h);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#fff';ctx.fillRect(w*.2,h*.12,w*.6,8)}else{ctx.fillStyle='#bca477';ctx.fillRect(w*.43,0,w*.14,h)}
+let scale=Math.min(w/900,1.2),cx=w/2,cy=h*.68;
+function project(wx,wz){let depth=Math.max(0.2,1-(wz-z)/1100);return [cx+(wx-x)*depth*.55,cy-(wz-z)*.28,depth]}
+items.forEach(o=>{if(o.got)return;let [sx,sy,d]=project(o.x,o.z);if(sy<0||sy>h)return;ctx.font=`${Math.max(12,24*d)}px Arial`;ctx.fillText(world==='pet'?'🍖':'🪙',sx,sy)});
+ai.forEach((a,i)=>{let [sx,sy,d]=project(a.x,a.z);if(sy>-20&&sy<h+30){ctx.fillStyle=a.col;ctx.fillRect(sx-9*d,sy-25*d,18*d,28*d);ctx.fillStyle='#ffe0bd';ctx.beginPath();ctx.arc(sx,sy-31*d,8*d,0,7);ctx.fill();if(world==='race'){ctx.fillStyle='#fff';ctx.fillRect(sx-13*d,sy+4*d,26*d,12*d)}}});
+ctx.fillStyle='#18232a';ctx.fillRect(cx-12,cy-32,24,34);ctx.fillStyle='#ffd0a0';ctx.beginPath();ctx.arc(cx,cy-42,12,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font='12px Arial';ctx.textAlign='center';ctx.fillText(save.name||'Player',cx,cy-62);ctx.textAlign='left';
+if(world==='race'){ctx.fillStyle='white';ctx.font='bold 20px Arial';ctx.fillText('🏁 '+Math.floor(z)+' / 1000 m',12,h-18)}}
+function loop(t){let dt=Math.min((t-last)/1000||.016,.05);last=t;if($('game').style.display!=='none'){let speed=world==='race'?220:150;if(keys.up)z+=speed*dt;if(keys.down)z-=speed*.65*dt;if(keys.left)x-=speed*.8*dt;if(keys.right)x+=speed*.8*dt;vy-=18*dt;if(!ground){z+=0; if(!window.jumpHeight)window.jumpHeight=0;window.jumpHeight+=vy*dt;if(window.jumpHeight<=0){window.jumpHeight=0;ground=true;vy=0}}ai.forEach(a=>{if(world==='race')a.z+=a.s*dt*40;else{a.x+=Math.sin(t/1500+a.z)*a.s*dt*15;a.z-=a.s*dt*8}});if(world==='race'&&z>=1000&&!finished){finished=true;earn(100);$('gameMsg').textContent='🏆 You finished! +100 coins';}draw();$('gameInfo').textContent=`Player: ${save.name} · Avatar: ${save.avatar} · ${isOwner()?'Owner: unlimited coins':'Coin cap: 1000'}`;$('raceInfo').textContent=world==='race'?(finished?'Race complete!':'Racers: 12 · Reach 1000m first!'):'';}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+persist();
+</script></body></html>
