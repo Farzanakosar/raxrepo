@@ -1010,5 +1010,270 @@ window.addEventListener("resize",()=>{
 
 save();
 </script>
+
+<script>
+/* RAX REAL-TIME MULTIPLAYER RACING UPDATE */
+
+let raxRaceChannel = null;
+let raxRaceHostId = null;
+let raxRaceStartTimer = null;
+let raxRaceCountdownTimer = null;
+let raxRaceStartedAt = 0;
+let raxRaceFinishRecords = [];
+let raxOriginalEnterRoom = enterRoom;
+let raxOriginalLeaveRoom = leaveRoom;
+let raxOriginalStartWorld = startWorld;
+let raxOriginalStartRace = startRace;
+let raxOriginalFinishPlayer = finishPlayer;
+
+/* Connect race broadcast channel */
+enterRoom = async function(room, name) {
+  await raxOriginalEnterRoom(room, name);
+
+  raxRaceHostId = room.created_by;
+  raxRaceFinishRecords = [];
+
+  if (raxRaceChannel) {
+    await sb.removeChannel(raxRaceChannel);
+  }
+
+  raxRaceChannel = sb.channel("rax-shared-race-" + room.id);
+
+  raxRaceChannel
+    .on("broadcast", { event: "race" }, message => {
+      const event = message.payload;
+
+      if (!event) return;
+
+      if (event.kind === "start") {
+        scheduleRaxRace(event.startAt);
+      }
+
+      if (event.kind === "finish") {
+        receiveRaxFinish(event);
+      }
+    })
+    .subscribe(status => {
+      if (status === "SUBSCRIBED") {
+        onlineMessage("Connected! Multiplayer Racing Ready 🏁");
+      }
+    });
+};
+
+/* Leave race channel too */
+leaveRoom = async function(showMessage = true) {
+  if (raxRaceChannel) {
+    await sb.removeChannel(raxRaceChannel);
+    raxRaceChannel = null;
+  }
+
+  raxRaceHostId = null;
+  raxRaceFinishRecords = [];
+
+  if (raxRaceStartTimer) clearTimeout(raxRaceStartTimer);
+  if (raxRaceCountdownTimer) clearInterval(raxRaceCountdownTimer);
+
+  await raxOriginalLeaveRoom(showMessage);
+};
+
+/* Start race world */
+startWorld = function(mode) {
+  raxOriginalStartWorld(mode);
+
+  if (mode === "race" && roomId) {
+    // Online race mein computer bots nahi honge.
+    bots.forEach(bot => scene.remove(bot.mesh));
+    bots = [];
+
+    $("startDescription").textContent =
+      "Race against your online friend!";
+
+    $("racePrizes").innerHTML =
+      "🏁 First player to finish wins!";
+
+    if (currentUser && currentUser.id !== raxRaceHostId) {
+      $("startButton").textContent = "WAITING FOR HOST";
+    } else {
+      $("startButton").textContent = "START ONLINE RACE";
+    }
+  }
+};
+
+/* Shared countdown */
+function scheduleRaxRace(startAt) {
+  if (world !== "race") return;
+
+  if (raxRaceStartTimer) clearTimeout(raxRaceStartTimer);
+  if (raxRaceCountdownTimer) clearInterval(raxRaceCountdownTimer);
+
+  raceActive = false;
+  raceFinished = false;
+  countdownActive = true;
+  distance = 0;
+  speed = 0;
+  finishOrder = [];
+  raxRaceFinishRecords = [];
+
+  $("startOverlay").style.display = "flex";
+  $("startButton").disabled = true;
+  $("startButton").textContent = "RACE STARTING...";
+
+  raxRaceStartedAt = startAt;
+
+  function showCountdown() {
+    const remaining = startAt - Date.now();
+
+    if (remaining <= 0) {
+      $("countdown").textContent = "GO!";
+      clearInterval(raxRaceCountdownTimer);
+
+      raxRaceStartTimer = setTimeout(() => {
+        $("countdown").textContent = "";
+        $("startOverlay").style.display = "none";
+        $("startButton").disabled = false;
+        countdownActive = false;
+        raceActive = true;
+        raceFinished = false;
+        $("gameMessage").textContent = "🏁 RACE STARTED!";
+      }, Math.max(0, remaining + 100));
+
+      return;
+    }
+
+    $("countdown").textContent =
+      String(Math.ceil(remaining / 1000));
+  }
+
+  showCountdown();
+  raxRaceCountdownTimer = setInterval(showCountdown, 100);
+}
+
+/* Host starts the same race for everyone */
+startRace = async function() {
+  if (world === "hide") {
+    return startHideSeek();
+  }
+
+  if (!roomId) {
+    return raxOriginalStartRace();
+  }
+
+  if (!raxRaceChannel || !currentUser) {
+    $("gameMessage").textContent =
+      "Online connection is not ready!";
+    return;
+  }
+
+  if (currentUser.id !== raxRaceHostId) {
+    $("gameMessage").textContent =
+      "Waiting for the room host to start the race!";
+    return;
+  }
+
+  if (countdownActive || raceActive) return;
+
+  const startAt = Date.now() + 4500;
+
+  const event = {
+    kind: "start",
+    startAt: startAt
+  };
+
+  scheduleRaxRace(startAt);
+
+  const result = await raxRaceChannel.send({
+    type: "broadcast",
+    event: "race",
+    payload: event
+  });
+
+  if (result && result.status === "error") {
+    $("gameMessage").textContent =
+      "Could not send race start. Please try again.";
+  }
+};
+
+/* Shared finish records */
+function receiveRaxFinish(event) {
+  if (!event.userId) return;
+
+  if (raxRaceFinishRecords.some(item =>
+    item.userId === event.userId
+  )) return;
+
+  raxRaceFinishRecords.push({
+    userId: event.userId,
+    name: event.name || "Player",
+    finishedAt: event.finishedAt
+  });
+
+  raxRaceFinishRecords.sort(
+    (a, b) => a.finishedAt - b.finishedAt
+  );
+
+  finishOrder = raxRaceFinishRecords.map(item => item.userId);
+
+  const winner = raxRaceFinishRecords[0];
+
+  if (winner) {
+    $("gameMessage").textContent =
+      "🏁 " + winner.name + " finished!";
+  }
+}
+
+/* Online finish */
+finishPlayer = async function() {
+  if (!roomId) {
+    return raxOriginalFinishPlayer();
+  }
+
+  if (raceFinished || !currentUser) return;
+
+  raceFinished = true;
+  raceActive = false;
+
+  const event = {
+    kind: "finish",
+    userId: currentUser.id,
+    name: data.name || "Player",
+    finishedAt: Date.now()
+  };
+
+  receiveRaxFinish(event);
+
+  if (raxRaceChannel) {
+    await raxRaceChannel.send({
+      type: "broadcast",
+      event: "race",
+      payload: event
+    });
+  }
+
+  const place = finishOrder.indexOf(currentUser.id) + 1;
+  const prize = place === 1 ? 100 :
+                place === 2 ? 50 :
+                place === 3 ? 30 : 0;
+
+  data.coins = Math.min(1000, data.coins + prize);
+  save();
+
+  $("resultTitle").textContent =
+    place === 1 ? "🥇 FIRST PLACE!" :
+    place === 2 ? "🥈 SECOND PLACE!" :
+    "🏁 RACE FINISHED!";
+
+  $("resultText").innerHTML =
+    "Your position: <b>" + place +
+    "</b><br><br>Prize earned: <b>" +
+    prize + " coins</b>";
+
+  $("againButton").textContent = "PLAY AGAIN";
+  $("againButton").onclick = () => startWorld("race");
+  $("resultBox").style.display = "flex";
+};
+
+</script>
+</body>
+</html>
 </body>
 </html>
