@@ -85,7 +85,6 @@ input{width:100%;padding:11px;background:#10232e;color:white;border:1px solid #5
   <div class="card"><div class="emoji">🧟</div><h2>Zombie Survival</h2><p class="muted">Fight zombies, survive and collect coins!</p><button onclick="startWorld('zombie')">Play Zombie Mode</button></div>
   <div class="card"><div class="emoji">🙈</div><h2>Hide &amp; Seek</h2><p class="muted">Hide from three seekers and survive for 90 seconds!</p><button onclick="startWorld('hide')">Play Hide &amp; Seek</button></div>
  </div>
-
  <div class="panel">
   <h2>🌐 Online Multiplayer</h2>
   <p class="muted">Create a room or join your friend's room using a room code.</p>
@@ -98,7 +97,6 @@ input{width:100%;padding:11px;background:#10232e;color:white;border:1px solid #5
   <button class="secondary" onclick="leaveRoom()">Leave Online Room</button>
   <p class="muted">Both players must join the same room and open Racing Mode to see each other's cars.</p>
  </div>
-
  <div class="panel">
   <h3>Player Profile</h3>
   <input id="playerName" placeholder="Enter player name">
@@ -195,8 +193,8 @@ input{width:100%;padding:11px;background:#10232e;color:white;border:1px solid #5
 const SUPABASE_URL="https://lzgnmxrlqpcfdvvxisou.supabase.co";
 const SUPABASE_KEY="sb_publishable_6Fv9b7BUoJiXiq-wbQBBNg_mpd87wgg";
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-
 const $=id=>document.getElementById(id);
+
 let data=JSON.parse(localStorage.getItem("raxSave")||"null")||{coins:100,name:"Player",pets:[],items:[]};
 if(!Array.isArray(data.pets))data.pets=[];
 if(!Array.isArray(data.items))data.items=[];
@@ -210,11 +208,12 @@ let health=100,zombieKills=0,zombieAttackCooldown=0,damageCooldown=0;
 let survivalTime=0,zombieSpawnTimer=0,hideSeekers=[],hideTime=90;
 let isHidden=false,hideCaught=false,hidePropType=null,propMoving=false;
 
-/* ONLINE MULTIPLAYER */
 let currentUser=null,roomId=null,roomCode=null,myRoomPlayerId=null;
-let roomChannel=null,remotePlayers={};
-let onlineRows={};
+let roomChannel=null,remotePlayers={},onlineRows={};
 let lastOnlineSync=0,onlineSyncBusy=false;
+let raceChannel=null,raceHostId=null,raceSubscribed=false;
+let remoteRacePositions={};
+let finishRecords=[];
 
 const TRACK_LENGTH=1000;
 const botColors=[0xff3434,0xffcc00,0x249bff,0xb45aff,0xffffff];
@@ -233,8 +232,7 @@ async function ensureOnlineLogin(){
 
 function showRoomDetails(){
  $("roomDetails").textContent=roomId?
- "Room Code: "+roomCode+" | Players: "+(Object.keys(onlineRows).length+1):
- "";
+ "Room Code: "+roomCode+" | Players: "+(Object.keys(onlineRows).length+1):"";
 }
 
 async function createRoom(){
@@ -272,24 +270,20 @@ async function enterRoom(room,name){
  roomId=room.id;roomCode=room.room_code;
  const {error:oldError}=await sb.from("room_players").delete().eq("user_id",user.id);
  if(oldError)throw oldError;
-
  const {data:player,error}=await sb.from("room_players").insert({
-  room_id:roomId,player_name:name,role:"player",
-  x:0,y:0,is_alive:true,user_id:user.id
+  room_id:roomId,player_name:name,role:"player",x:0,y:0,is_alive:true,user_id:user.id
  }).select().single();
  if(error)throw error;
  myRoomPlayerId=player.id;
- onlineRows={};
- remotePlayers={};
+ onlineRows={};remotePlayers={};remoteRacePositions={};finishRecords=[];
+ raceHostId=room.created_by;
 
  roomChannel=sb.channel("rax-room-"+roomId)
   .on("postgres_changes",{
-   event:"*",schema:"public",table:"room_players",
-   filter:"room_id=eq."+roomId
+   event:"*",schema:"public",table:"room_players",filter:"room_id=eq."+roomId
   },payload=>{
    if(payload.eventType==="DELETE"){
-    const old=payload.old;
-    if(old.user_id)removeRemotePlayer(old.user_id);
+    if(payload.old.user_id)removeRemotePlayer(payload.old.user_id);
    }else if(payload.new&&payload.new.user_id!==currentUser.id){
     updateRemotePlayer(payload.new);
    }
@@ -297,25 +291,56 @@ async function enterRoom(room,name){
   })
   .subscribe(status=>{
    if(status==="SUBSCRIBED")onlineMessage("Connected! Room code: "+roomCode);
-   if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")
-    onlineMessage("Connection problem. Refresh karke dobara try karo.");
+   if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")onlineMessage("Connection problem. Check internet and refresh.");
   });
 
- const {data:players,error:fetchError}=await sb.from("room_players")
-  .select("*").eq("room_id",roomId);
+ const {data:players,error:fetchError}=await sb.from("room_players").select("*").eq("room_id",roomId);
  if(fetchError)throw fetchError;
- players.forEach(p=>{
-  if(p.user_id!==currentUser.id)updateRemotePlayer(p);
- });
+ players.forEach(p=>{if(p.user_id!==currentUser.id)updateRemotePlayer(p)});
+ await connectRaceChannel(roomId);
  onlineMessage("Connected! Share room code: "+roomCode);
  showRoomDetails();
+}
+
+async function connectRaceChannel(id){
+ if(raceChannel)await sb.removeChannel(raceChannel);
+ raceSubscribed=false;
+ raceChannel=sb.channel("rax-live-race-"+id,{config:{broadcast:{self:false}}});
+ raceChannel
+  .on("broadcast",{event:"position"},message=>{
+   const p=message.payload;
+   if(!p||!p.userId||p.userId===currentUser?.id)return;
+   remoteRacePositions[p.userId]=p;
+   if(world==="race"&&scene){
+    updateRemotePlayer({
+     user_id:p.userId,player_name:p.name,x:p.x,y:p.z,is_alive:true
+    });
+   }
+  })
+  .on("broadcast",{event:"race"},message=>{
+   const event=message.payload;
+   if(!event)return;
+   if(event.kind==="start")scheduleOnlineRace(event.startAt);
+   if(event.kind==="finish")receiveFinish(event);
+  })
+  .subscribe(status=>{
+   if(status==="SUBSCRIBED"){
+    raceSubscribed=true;
+    onlineMessage("Multiplayer racing connected! 🏁 Room: "+roomCode);
+    Object.values(remoteRacePositions).forEach(p=>{
+     if(world==="race")updateRemotePlayer({user_id:p.userId,player_name:p.name,x:p.x,y:p.z,is_alive:true});
+    });
+   }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"){
+    raceSubscribed=false;
+    onlineMessage("Race connection problem. Check Supabase Realtime settings.");
+   }
+  });
 }
 
 function updateRemotePlayer(row){
  if(!row.user_id)return;
  onlineRows[row.user_id]=row;
  if(!scene)return;
-
  let remote=remotePlayers[row.user_id];
  if(!remote){
   const mesh=world==="race"?makeCar(0xffd447):makeSurvivor();
@@ -326,41 +351,55 @@ function updateRemotePlayer(row){
  if(remote.world!==world){
   scene.remove(remote.mesh);
   remote.mesh=world==="race"?makeCar(0xffd447):makeSurvivor();
-  scene.add(remote.mesh);
-  remote.world=world;
+  scene.add(remote.mesh);remote.world=world;
  }
  remote.name=row.player_name||"Player";
- remote.mesh.position.x=Number(row.x)||0;
- remote.mesh.position.z=Number(row.y)||0;
+ const targetX=Number(row.x)||0,targetZ=Number(row.y)||0;
+ remote.mesh.position.x+=(targetX-remote.mesh.position.x)*.65;
+ remote.mesh.position.z+=(targetZ-remote.mesh.position.z)*.65;
  remote.mesh.visible=row.is_alive!==false;
 }
 
 function removeRemotePlayer(userId){
- delete onlineRows[userId];
+ delete onlineRows[userId];delete remoteRacePositions[userId];
  const remote=remotePlayers[userId];
  if(remote&&scene)scene.remove(remote.mesh);
- delete remotePlayers[userId];
- showRoomDetails();
+ delete remotePlayers[userId];showRoomDetails();
 }
 
 function rebuildRemotePlayers(){
  Object.keys(remotePlayers).forEach(id=>{
-  const remote=remotePlayers[id];
-  if(scene&&remote.mesh)scene.remove(remote.mesh);
+  const remote=remotePlayers[id];if(scene&&remote.mesh)scene.remove(remote.mesh);
  });
  remotePlayers={};
  Object.values(onlineRows).forEach(updateRemotePlayer);
+ if(world==="race"){
+  Object.values(remoteRacePositions).forEach(p=>{
+   updateRemotePlayer({user_id:p.userId,player_name:p.name,x:p.x,y:p.z,is_alive:true});
+  });
+ }
 }
 
 async function syncOnlinePosition(time){
- if(!roomId||!myRoomPlayerId||!playerCar||!currentUser||
- onlineSyncBusy||time-lastOnlineSync<250)return;
- lastOnlineSync=time;
+ if(!roomId||!myRoomPlayerId||!playerCar||!currentUser)return;
+ if(time-lastOnlineSync>=100&&!onlineSyncBusy){
+  lastOnlineSync=time;
+  if(world==="race"&&raceChannel&&raceSubscribed){
+   raceChannel.send({
+    type:"broadcast",event:"position",
+    payload:{
+     userId:currentUser.id,name:data.name||$("onlineName").value||"Player",
+     x:playerCar.position.x,z:playerCar.position.z,
+     speed:speed,distance:distance,at:Date.now()
+    }
+   }).catch(e=>console.warn("Position broadcast:",e));
+  }
+ }
+ if(onlineSyncBusy||time-lastOnlineSync<250)return;
  onlineSyncBusy=true;
  try{
   const {error}=await sb.from("room_players").update({
-   x:playerCar.position.x,
-   y:playerCar.position.z,
+   x:playerCar.position.x,y:playerCar.position.z,
    is_alive:world==="zombie"?health>0:true
   }).eq("id",myRoomPlayerId).eq("user_id",currentUser.id);
   if(error)console.warn("Online sync:",error.message);
@@ -369,25 +408,21 @@ async function syncOnlinePosition(time){
 }
 
 async function leaveRoom(showMessage=true){
- if(roomChannel){
-  await sb.removeChannel(roomChannel);
-  roomChannel=null;
- }
+ if(raceChannel){await sb.removeChannel(raceChannel);raceChannel=null}
+ raceSubscribed=false;raceHostId=null;finishRecords=[];
+ if(roomChannel){await sb.removeChannel(roomChannel);roomChannel=null}
  if(roomId&&myRoomPlayerId&&currentUser){
-  await sb.from("room_players").delete()
-   .eq("id",myRoomPlayerId).eq("user_id",currentUser.id);
+  await sb.from("room_players").delete().eq("id",myRoomPlayerId).eq("user_id",currentUser.id);
  }
  roomId=null;roomCode=null;myRoomPlayerId=null;
- onlineRows={};
- clearRemotePlayers();
+ onlineRows={};remoteRacePositions={};clearRemotePlayers();
  $("roomDetails").textContent="";
  if(showMessage)onlineMessage("You left the online room.");
 }
 
 function clearRemotePlayers(){
  Object.keys(remotePlayers).forEach(id=>{
-  const remote=remotePlayers[id];
-  if(remote&&scene)scene.remove(remote.mesh);
+  const remote=remotePlayers[id];if(remote&&scene)scene.remove(remote.mesh);
  });
  remotePlayers={};
 }
@@ -420,24 +455,19 @@ function adopt(name,price){
  if(data.coins<price){alert("Not enough coins!");return}
  data.coins-=price;data.pets.push(name);save();
 }
-
 function buyItem(name,price){
  if(data.items.includes(name)){alert("You already own this item!");return}
  if(data.coins<price){alert("Not enough coins!");return}
- data.coins-=price;data.items.push(name);save();
- alert(name+" purchased successfully!");
+ data.coins-=price;data.items.push(name);save();alert(name+" purchased successfully!");
 }
 
 function makeCar(color){
  const car=new THREE.Group();
- const body=new THREE.Mesh(new THREE.BoxGeometry(2,.8,3.8),
- new THREE.MeshStandardMaterial({color,metalness:.25,roughness:.35}));
+ const body=new THREE.Mesh(new THREE.BoxGeometry(2,.8,3.8),new THREE.MeshStandardMaterial({color,metalness:.25,roughness:.35}));
  body.position.y=.8;body.castShadow=true;car.add(body);
- const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.4,.7,1.8),
- new THREE.MeshStandardMaterial({color:0x17364c,metalness:.2,roughness:.2}));
+ const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.4,.7,1.8),new THREE.MeshStandardMaterial({color:0x17364c,metalness:.2,roughness:.2}));
  cabin.position.set(0,1.45,-.15);car.add(cabin);
- const glass=new THREE.Mesh(new THREE.BoxGeometry(1.2,.35,.08),
- new THREE.MeshStandardMaterial({color:0x9beaff}));
+ const glass=new THREE.Mesh(new THREE.BoxGeometry(1.2,.35,.08),new THREE.MeshStandardMaterial({color:0x9beaff}));
  glass.position.set(0,1.55,.77);car.add(glass);
  const wheels=new THREE.MeshStandardMaterial({color:0x111111});
  for(const x of [-1,1])for(const z of [-1.2,1.2]){
@@ -449,32 +479,25 @@ function makeCar(color){
 
 function makeTree(x,z){
  const group=new THREE.Group();
- const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.4,3,8),
- new THREE.MeshStandardMaterial({color:0x79502d}));
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.4,3,8),new THREE.MeshStandardMaterial({color:0x79502d}));
  trunk.position.y=1.5;group.add(trunk);
- const leaves=new THREE.Mesh(new THREE.ConeGeometry(2.2,5,8),
- new THREE.MeshStandardMaterial({color:0x147d39}));
+ const leaves=new THREE.Mesh(new THREE.ConeGeometry(2.2,5,8),new THREE.MeshStandardMaterial({color:0x147d39}));
  leaves.position.y=5;group.add(leaves);
  group.position.set(x,0,z);scene.add(group);trees.push(group);
 }
 
 function makeSurvivor(){
  const person=new THREE.Group();
- const body=new THREE.Mesh(new THREE.BoxGeometry(.9,1.3,.55),
- new THREE.MeshStandardMaterial({color:0x1678d4}));
+ const body=new THREE.Mesh(new THREE.BoxGeometry(.9,1.3,.55),new THREE.MeshStandardMaterial({color:0x1678d4}));
  body.position.y=1.5;person.add(body);
- const head=new THREE.Mesh(new THREE.SphereGeometry(.38,16,16),
- new THREE.MeshStandardMaterial({color:0xffc58b}));
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.38,16,16),new THREE.MeshStandardMaterial({color:0xffc58b}));
  head.position.y=2.4;person.add(head);
- const hair=new THREE.Mesh(new THREE.SphereGeometry(.4,16,8),
- new THREE.MeshStandardMaterial({color:0x25201c}));
+ const hair=new THREE.Mesh(new THREE.SphereGeometry(.4,16,8),new THREE.MeshStandardMaterial({color:0x25201c}));
  hair.position.set(0,2.65,0);hair.scale.y=.45;person.add(hair);
  for(const x of [-.25,.25]){
-  const leg=new THREE.Mesh(new THREE.BoxGeometry(.28,.85,.3),
-  new THREE.MeshStandardMaterial({color:0x25364c}));
+  const leg=new THREE.Mesh(new THREE.BoxGeometry(.28,.85,.3),new THREE.MeshStandardMaterial({color:0x25364c}));
   leg.position.set(x,.43,0);person.add(leg);
-  const arm=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.25),
-  new THREE.MeshStandardMaterial({color:0xffc58b}));
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.25),new THREE.MeshStandardMaterial({color:0xffc58b}));
   arm.position.set(x*2,1.55,0);person.add(arm);
  }
  return person;
@@ -484,23 +507,15 @@ function makeZombie(){
  const zombie=new THREE.Group();
  const green=new THREE.MeshStandardMaterial({color:0x568d42});
  const dark=new THREE.MeshStandardMaterial({color:0x34452e});
- const body=new THREE.Mesh(new THREE.BoxGeometry(.9,1.3,.55),dark);
- body.position.y=1.25;zombie.add(body);
- const head=new THREE.Mesh(new THREE.SphereGeometry(.42,14,14),green);
- head.position.y=2.15;zombie.add(head);
+ const body=new THREE.Mesh(new THREE.BoxGeometry(.9,1.3,.55),dark);body.position.y=1.25;zombie.add(body);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.42,14,14),green);head.position.y=2.15;zombie.add(head);
  const eyeMat=new THREE.MeshStandardMaterial({color:0xff2222});
- for(const x of [-.15,.15]){
-  const eye=new THREE.Mesh(new THREE.SphereGeometry(.07,8,8),eyeMat);
-  eye.position.set(x,2.2,.35);zombie.add(eye);
- }
+ for(const x of [-.15,.15]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.07,8,8),eyeMat);eye.position.set(x,2.2,.35);zombie.add(eye)}
  for(const x of [-.25,.25]){
-  const leg=new THREE.Mesh(new THREE.BoxGeometry(.28,.8,.3),dark);
-  leg.position.set(x,.4,0);zombie.add(leg);
-  const arm=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.25),green);
-  arm.position.set(x*2,1.35,.1);zombie.add(arm);
+  const leg=new THREE.Mesh(new THREE.BoxGeometry(.28,.8,.3),dark);leg.position.set(x,.4,0);zombie.add(leg);
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.25),green);arm.position.set(x*2,1.35,.1);zombie.add(arm);
  }
- zombie.userData.speed=2+Math.random()*1.5;
- zombie.userData.attack=0;scene.add(zombie);zombies.push(zombie);return zombie;
+ zombie.userData.speed=2+Math.random()*1.5;zombie.userData.attack=0;scene.add(zombie);zombies.push(zombie);return zombie;
 }
 
 function setupWorld(){
@@ -509,98 +524,57 @@ function setupWorld(){
  scene.fog=new THREE.Fog(world==="zombie"?0x303b32:0x83c9ef,50,260);
  camera=new THREE.PerspectiveCamera(70,innerWidth/(innerHeight-60),.1,700);
  renderer=new THREE.WebGLRenderer({canvas:$("gameCanvas"),antialias:true});
- renderer.setPixelRatio(Math.min(devicePixelRatio,2));
- renderer.setSize(innerWidth,innerHeight-60);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight-60);
  renderer.shadowMap.enabled=true;
  scene.add(new THREE.HemisphereLight(0xffffff,0x536b3c,2));
- const sun=new THREE.DirectionalLight(0xffffff,2);
- sun.position.set(-20,40,20);sun.castShadow=true;scene.add(sun);
- const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,1800),
- new THREE.MeshStandardMaterial({color:world==="zombie"?0x354b32:0x398b45}));
+ const sun=new THREE.DirectionalLight(0xffffff,2);sun.position.set(-20,40,20);sun.castShadow=true;scene.add(sun);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(600,1800),new THREE.MeshStandardMaterial({color:world==="zombie"?0x354b32:0x398b45}));
  ground.rotation.x=-Math.PI/2;ground.position.set(0,-.15,-500);scene.add(ground);
- if(world==="race")setupRaceTrack();
- else if(world==="adventure")setupAdventure();
- else if(world==="hide")setupHideWorld();
- else setupZombieWorld();
-
- playerCar=(world==="zombie"||world==="hide")?makeSurvivor():
- makeCar(world==="race"?0x16e69a:0x2878e8);
+ if(world==="race")setupRaceTrack();else if(world==="adventure")setupAdventure();else if(world==="hide")setupHideWorld();else setupZombieWorld();
+ playerCar=(world==="zombie"||world==="hide")?makeSurvivor():makeCar(world==="race"?0x16e69a:0x2878e8);
  playerCar.position.set(0,0,5);scene.add(playerCar);
- camera.position.set(0,6,14);camera.lookAt(0,1,-5);
- rebuildRemotePlayers();
+ camera.position.set(0,6,14);camera.lookAt(0,1,-5);rebuildRemotePlayers();
 }
 
 function setupRaceTrack(){
- const road=new THREE.Mesh(new THREE.PlaneGeometry(18,1200),
- new THREE.MeshStandardMaterial({color:0x343940}));
+ const road=new THREE.Mesh(new THREE.PlaneGeometry(18,1200),new THREE.MeshStandardMaterial({color:0x343940}));
  road.rotation.x=-Math.PI/2;road.position.set(0,0,-500);scene.add(road);
  const white=new THREE.MeshStandardMaterial({color:0xffffff});
- for(let z=-1090;z<100;z+=12){
-  const line=new THREE.Mesh(new THREE.BoxGeometry(.25,.04,5),white);
-  line.position.set(0,.03,z);scene.add(line);lines.push(line);
- }
+ for(let z=-1090;z<100;z+=12){const line=new THREE.Mesh(new THREE.BoxGeometry(.25,.04,5),white);line.position.set(0,.03,z);scene.add(line);lines.push(line)}
  for(let z=-1080;z<100;z+=18)for(const side of [-1,1]){
-  const curb=new THREE.Mesh(new THREE.BoxGeometry(.7,.18,8),
-  new THREE.MeshStandardMaterial({color:Math.floor(z/18)%2?0xffffff:0xff3030}));
+  const curb=new THREE.Mesh(new THREE.BoxGeometry(.7,.18,8),new THREE.MeshStandardMaterial({color:Math.floor(z/18)%2?0xffffff:0xff3030}));
   curb.position.set(side*9.3,.08,z);scene.add(curb);
  }
- const finishLine=new THREE.Mesh(new THREE.BoxGeometry(18,.08,2),white);
- finishLine.position.set(0,.1,-995);scene.add(finishLine);
- const sign=new THREE.Mesh(new THREE.BoxGeometry(18,3,.5),
- new THREE.MeshStandardMaterial({color:0x172b39}));
+ const finishLine=new THREE.Mesh(new THREE.BoxGeometry(18,.08,2),white);finishLine.position.set(0,.1,-995);scene.add(finishLine);
+ const sign=new THREE.Mesh(new THREE.BoxGeometry(18,3,.5),new THREE.MeshStandardMaterial({color:0x172b39}));
  sign.position.set(0,5,-995);scene.add(sign);
- for(let i=0;i<18;i++){
-  const tile=new THREE.Mesh(new THREE.BoxGeometry(1,.1,1),
-  new THREE.MeshStandardMaterial({color:i%2?0x111111:0xffffff}));
-  tile.position.set(-8.5+i,.18,-995);scene.add(tile);
- }
- for(let z=-1090;z<100;z+=18){
-  makeTree(-13-Math.random()*5,z);makeTree(13+Math.random()*5,z);
- }
+ for(let i=0;i<18;i++){const tile=new THREE.Mesh(new THREE.BoxGeometry(1,.1,1),new THREE.MeshStandardMaterial({color:i%2?0x111111:0xffffff}));tile.position.set(-8.5+i,.18,-995);scene.add(tile)}
+ for(let z=-1090;z<100;z+=18){makeTree(-13-Math.random()*5,z);makeTree(13+Math.random()*5,z)}
  for(let i=0;i<5;i++){
-  const car=makeCar(botColors[i]),lane=[-5,-2.5,0,2.5,5][i];
-  car.position.set(lane,0,7+i*3);scene.add(car);
+  const car=makeCar(botColors[i]),lane=[-5,-2.5,0,2.5,5][i];car.position.set(lane,0,7+i*3);scene.add(car);
   bots.push({mesh:car,progress:0,lane,maxSpeed:22+Math.random()*12,finished:false});
  }
 }
-
 function setupAdventure(){
- for(let z=-200;z<100;z+=18){
-  makeTree(-12-Math.random()*5,z);makeTree(12+Math.random()*5,z);
- }
- const path=new THREE.Mesh(new THREE.PlaneGeometry(8,500),
- new THREE.MeshStandardMaterial({color:0xb89a65}));
+ for(let z=-200;z<100;z+=18){makeTree(-12-Math.random()*5,z);makeTree(12+Math.random()*5,z)}
+ const path=new THREE.Mesh(new THREE.PlaneGeometry(8,500),new THREE.MeshStandardMaterial({color:0xb89a65}));
  path.rotation.x=-Math.PI/2;path.position.y=.02;scene.add(path);
 }
-
 function setupZombieWorld(){
- const road=new THREE.Mesh(new THREE.PlaneGeometry(35,1000),
- new THREE.MeshStandardMaterial({color:0x55504a}));
+ const road=new THREE.Mesh(new THREE.PlaneGeometry(35,1000),new THREE.MeshStandardMaterial({color:0x55504a}));
  road.rotation.x=-Math.PI/2;road.position.set(0,0,-400);scene.add(road);
- for(let z=-500;z<100;z+=15){
-  makeTree(-22-Math.random()*8,z);makeTree(22+Math.random()*8,z);
- }
- for(let i=0;i<9;i++){
-  const zombie=makeZombie();
-  zombie.position.set((Math.random()-.5)*22,0,-20-Math.random()*100);
- }
+ for(let z=-500;z<100;z+=15){makeTree(-22-Math.random()*8,z);makeTree(22+Math.random()*8,z)}
+ for(let i=0;i<9;i++){const zombie=makeZombie();zombie.position.set((Math.random()-.5)*22,0,-20-Math.random()*100)}
 }
-
 function setupHideWorld(){
- for(let z=-130;z<35;z+=16){
-  makeTree(-13-Math.random()*7,z);makeTree(13+Math.random()*7,z);
- }
- const field=new THREE.Mesh(new THREE.PlaneGeometry(90,260),
- new THREE.MeshStandardMaterial({color:0x356b3c}));
+ for(let z=-130;z<35;z+=16){makeTree(-13-Math.random()*7,z);makeTree(13+Math.random()*7,z)}
+ const field=new THREE.Mesh(new THREE.PlaneGeometry(90,260),new THREE.MeshStandardMaterial({color:0x356b3c}));
  field.rotation.x=-Math.PI/2;field.position.set(0,-.12,-45);scene.add(field);
  hideSeekers=[];
  for(let i=0;i<3;i++){
-  const seeker=makeZombie();
-  seeker.position.set([-18,18,0][i],0,-35-i*12);
-  seeker.userData.speed=1.7+i*.25;
-  seeker.userData.targetX=(Math.random()-.5)*48;
-  seeker.userData.targetZ=-100+Math.random()*120;
-  seeker.userData.pause=0;hideSeekers.push(seeker);
+  const seeker=makeZombie();seeker.position.set([-18,18,0][i],0,-35-i*12);
+  seeker.userData.speed=1.7+i*.25;seeker.userData.targetX=(Math.random()-.5)*48;
+  seeker.userData.targetZ=-100+Math.random()*120;seeker.userData.pause=0;hideSeekers.push(seeker);
  }
 }
 
@@ -609,13 +583,10 @@ function startWorld(mode){
  raceActive=false;raceFinished=false;countdownActive=false;finishOrder=[];
  bots=[];trees=[];lines=[];zombies=[];keys={};
  health=100;zombieKills=0;zombieAttackCooldown=0;damageCooldown=0;
- survivalTime=0;zombieSpawnTimer=0;
- hideSeekers=[];hideTime=90;isHidden=false;hideCaught=false;
- hidePropType=null;propMoving=false;
+ survivalTime=0;zombieSpawnTimer=0;hideSeekers=[];hideTime=90;isHidden=false;hideCaught=false;hidePropType=null;propMoving=false;
  $("game").style.display="block";
  $("startOverlay").style.display=(mode==="race"||mode==="hide")?"flex":"none";
- $("resultBox").style.display="none";
- $("miniMap").style.display=mode==="race"?"block":"none";
+ $("resultBox").style.display="none";$("miniMap").style.display=mode==="race"?"block":"none";
  $("nitroButton").style.display=mode==="race"?"block":"none";
  $("attackButton").style.display=mode==="zombie"?"block":"none";
  $("hideButton").style.display=mode==="hide"?"block":"none";
@@ -623,65 +594,75 @@ function startWorld(mode){
  $("propChoices").style.display=mode==="hide"?"block":"none";
  $("healthArea").style.display=mode==="zombie"?"block":"none";
  $("raceHud").style.display=mode==="race"?"block":"none";
- $("gameInfo").textContent="";
- $("damageFlash").style.opacity="0";
- $("nitroButton").disabled=false;
- $("nitroButton").textContent="⚡ NITRO (3)";
- $("worldTitle").textContent=mode==="race"?"🏎️ RAX 3D RACING":
- mode==="zombie"?"🧟 ZOMBIE SURVIVAL":
- mode==="hide"?"🙈 HIDE & SEEK":"🌳 RAX ADVENTURE";
- $("gameMessage").textContent=mode==="race"?"Press START RACE!":
- mode==="zombie"?"Survive the zombie attack!":
- mode==="hide"?"Hide from the seekers!":"Explore the world!";
-
+ $("gameInfo").textContent="";$("damageFlash").style.opacity="0";$("nitroButton").disabled=false;$("nitroButton").textContent="⚡ NITRO (3)";
+ $("worldTitle").textContent=mode==="race"?"🏎️ RAX 3D RACING":mode==="zombie"?"🧟 ZOMBIE SURVIVAL":mode==="hide"?"🙈 HIDE & SEEK":"🌳 RAX ADVENTURE";
+ $("gameMessage").textContent=mode==="race"?"Press START RACE!":mode==="zombie"?"Survive the zombie attack!":mode==="hide"?"Hide from the seekers!":"Explore the world!";
  if(mode==="race"){
-  $("startTitle").textContent="🏁 RAX RACING";
-  $("startDescription").textContent="Race against 5 computer drivers and online friends!";
-  $("racePrizes").innerHTML="🥇 1st: 100 coins<br>🥈 2nd: 50 coins<br>🥉 3rd: 30 coins";
-  $("startButton").textContent="START RACE";
+  $("startTitle").textContent="🏁 RAX RACING";$("startDescription").textContent="Race against 5 computer drivers and online friends!";
+  $("racePrizes").innerHTML="🥇 1st: 100 coins<br>🥈 2nd: 50 coins<br>🥉 3rd: 30 coins";$("startButton").textContent="START RACE";
  }else if(mode==="zombie"){
-  $("startTitle").textContent="🧟 ZOMBIE SURVIVAL";
-  $("startDescription").textContent="Survive the zombies and fight back!";
+  $("startTitle").textContent="🧟 ZOMBIE SURVIVAL";$("startDescription").textContent="Survive the zombies and fight back!";
   $("racePrizes").innerHTML="❤️ Health: 100<br>🪙 Kill reward: 10 coins<br>Use ATTACK to fight!";
  }else if(mode==="hide"){
-  $("startTitle").textContent="🙈 HIDE & SEEK";
-  $("startDescription").textContent="Become an object and hide from three patrolling seekers!";
+  $("startTitle").textContent="🙈 HIDE & SEEK";$("startDescription").textContent="Become an object and hide from three patrolling seekers!";
   $("racePrizes").innerHTML="🪙 Survive 90 seconds: 50 coins<br>Choose Bush, Rock, Crate or Tree. Stay still when seekers come near!";
   $("startButton").textContent="START HIDE & SEEK";
  }
- setupWorld();updateMiniMap();updateHealth();
- lastTime=performance.now();
- if(animationId)cancelAnimationFrame(animationId);
- animate(lastTime);
+ setupWorld();
+ if(mode==="race"&&roomId){
+  bots.forEach(bot=>scene.remove(bot.mesh));bots=[];
+  $("startDescription").textContent="Race against your online friend!";
+  $("racePrizes").innerHTML="🏁 First player to finish wins!";
+  $("startButton").textContent=currentUser?.id===raceHostId?"START ONLINE RACE":"WAITING FOR HOST";
+ }
+ updateMiniMap();updateHealth();lastTime=performance.now();
+ if(animationId)cancelAnimationFrame(animationId);animate(lastTime);
 }
 
 async function startRace(){
  if(world==="hide"){startHideSeek();return}
  if(countdownActive||raceActive)return;
- countdownActive=true;$("startButton").disabled=true;
- for(const n of ["3","2","1","GO!"]){
-  $("countdown").textContent=n;
-  await new Promise(resolve=>setTimeout(resolve,800));
+ if(roomId){
+  if(!raceChannel||!raceSubscribed){$("gameMessage").textContent="Online connection is not ready. Wait a moment.";return}
+  if(currentUser?.id!==raceHostId){$("gameMessage").textContent="Waiting for the room host to start the race!";return}
+  const startAt=Date.now()+5000;
+  scheduleOnlineRace(startAt);
+  const {error}=await raceChannel.send({type:"broadcast",event:"race",payload:{kind:"start",startAt}});
+  if(error)$("gameMessage").textContent="Could not send race start: "+error.message;
+  return;
  }
- $("countdown").textContent="";
- $("startOverlay").style.display="none";
- $("startButton").disabled=false;
- countdownActive=false;raceActive=true;
- $("gameMessage").textContent="🏁 GO! Beat the drivers!";
+ countdownActive=true;$("startButton").disabled=true;
+ for(const n of ["3","2","1","GO!"]){$("countdown").textContent=n;await new Promise(resolve=>setTimeout(resolve,800))}
+ $("countdown").textContent="";$("startOverlay").style.display="none";$("startButton").disabled=false;
+ countdownActive=false;raceActive=true;$("gameMessage").textContent="🏁 GO! Beat the drivers!";
 }
 
-async function startHideSeek(){
- if(countdownActive||raceActive)return;
- countdownActive=true;$("startButton").disabled=true;
- for(const n of ["3","2","1","GO!"]){
-  $("countdown").textContent=n;
-  await new Promise(resolve=>setTimeout(resolve,650));
- }
- $("countdown").textContent="";
- $("startOverlay").style.display="none";
- $("startButton").disabled=false;
- countdownActive=false;raceActive=true;
- $("gameMessage").textContent="Run and avoid the seekers!";
+function scheduleOnlineRace(startAt){
+ if(world!=="race")return;
+ raceActive=false;raceFinished=false;countdownActive=true;distance=0;speed=0;finishOrder=[];finishRecords=[];
+ if(playerCar)playerCar.position.set(0,0,5);
+ $("startOverlay").style.display="flex";$("startButton").disabled=true;$("startButton").textContent="RACE STARTING...";
+ const show=()=>{
+  const remaining=startAt-Date.now();
+  if(remaining<=0){
+   $("countdown").textContent="GO!";
+   clearInterval(countdownTimer);
+   setTimeout(()=>{
+    $("countdown").textContent="";$("startOverlay").style.display="none";
+    $("startButton").disabled=false;countdownActive=false;raceActive=true;raceFinished=false;
+    $("gameMessage").textContent="🏁 ONLINE RACE STARTED!";
+   },Math.max(0,remaining+100));
+  }else $("countdown").textContent=String(Math.ceil(remaining/1000));
+ };
+ let countdownTimer=setInterval(show,100);show();
+}
+
+function receiveFinish(event){
+ if(!event.userId||finishRecords.some(r=>r.userId===event.userId))return;
+ finishRecords.push({userId:event.userId,name:event.name||"Player",finishedAt:event.finishedAt});
+ finishRecords.sort((a,b)=>a.finishedAt-b.finishedAt);
+ finishOrder=finishRecords.map(r=>r.userId);
+ if(finishRecords[0])$("gameMessage").textContent="🏁 "+finishRecords[0].name+" finished!";
 }
 
 function makeHideProp(type){
@@ -689,277 +670,183 @@ function makeHideProp(type){
  if(type==="bush"){
   const green=mat(0x246b2d);
   [[0,1,0],[.65,.75,0],[-.65,.75,.1],[0,.65,.65]].forEach(([x,y,z],i)=>{
-   const ball=new THREE.Mesh(new THREE.SphereGeometry(i===0?1.05:.72,12,10),green);
-   ball.position.set(x,y,z);prop.add(ball);
+   const ball=new THREE.Mesh(new THREE.SphereGeometry(i===0?1.05:.72,12,10),green);ball.position.set(x,y,z);prop.add(ball);
   });
  }else if(type==="rock"){
-  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1.05,1),mat(0x777b78));
-  rock.scale.set(1.25,.78,1);rock.position.y=.72;prop.add(rock);
+  const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1.05,1),mat(0x777b78));rock.scale.set(1.25,.78,1);rock.position.y=.72;prop.add(rock);
  }else if(type==="crate"){
-  const box=new THREE.Mesh(new THREE.BoxGeometry(1.65,1.5,1.5),mat(0x98612f));
-  box.position.y=.75;prop.add(box);
-  const stripe=new THREE.Mesh(new THREE.BoxGeometry(1.7,.12,1.56),mat(0x54351d));
-  stripe.position.y=.75;prop.add(stripe);
+  const box=new THREE.Mesh(new THREE.BoxGeometry(1.65,1.5,1.5),mat(0x98612f));box.position.y=.75;prop.add(box);
+  const stripe=new THREE.Mesh(new THREE.BoxGeometry(1.7,.12,1.56),mat(0x54351d));stripe.position.y=.75;prop.add(stripe);
  }else{
-  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.3,.42,2.3,8),mat(0x79502d));
-  trunk.position.y=1.15;prop.add(trunk);
-  const leaves=new THREE.Mesh(new THREE.ConeGeometry(1.45,3.2,8),mat(0x176b31));
-  leaves.position.y=3.1;prop.add(leaves);
+  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.3,.42,2.3,8),mat(0x79502d));trunk.position.y=1.15;prop.add(trunk);
+  const leaves=new THREE.Mesh(new THREE.ConeGeometry(1.45,3.2,8),mat(0x176b31));leaves.position.y=3.1;prop.add(leaves);
  }
  return prop;
 }
-
 function disguiseAs(type){
  if(world!=="hide"||!raceActive)return;
- const oldPosition=playerCar.position.clone();
- scene.remove(playerCar);playerCar=makeHideProp(type);
- playerCar.position.copy(oldPosition);scene.add(playerCar);
- hidePropType=type;isHidden=true;propMoving=false;
+ const oldPosition=playerCar.position.clone();scene.remove(playerCar);playerCar=makeHideProp(type);
+ playerCar.position.copy(oldPosition);scene.add(playerCar);hidePropType=type;isHidden=true;propMoving=false;
  $("gameMessage").textContent="You are now a "+type+"! Stay still and blend in.";
 }
-
-function toggleHide(){
- if(world==="hide"&&raceActive)
- $("propChoices").style.display=$("propChoices").style.display==="none"?"block":"none";
+function toggleHide(){if(world==="hide"&&raceActive)$("propChoices").style.display=$("propChoices").style.display==="none"?"block":"none"}
+async function startHideSeek(){
+ if(countdownActive||raceActive)return;countdownActive=true;$("startButton").disabled=true;
+ for(const n of ["3","2","1","GO!"]){$("countdown").textContent=n;await new Promise(resolve=>setTimeout(resolve,650))}
+ $("countdown").textContent="";$("startOverlay").style.display="none";$("startButton").disabled=false;
+ countdownActive=false;raceActive=true;$("gameMessage").textContent="Run and avoid the seekers!";
 }
-
 function winHideSeek(){
- if(hideCaught||!raceActive)return;
- raceActive=false;data.coins+=50;save();
- $("resultTitle").textContent="🏆 YOU WIN!";
- $("resultText").innerHTML="You survived Hide & Seek!<br><br>🪙 Reward: <b>50 coins</b>";
- $("againButton").textContent="PLAY AGAIN";
- $("againButton").onclick=()=>startWorld("hide");
- $("resultBox").style.display="flex";
+ if(hideCaught||!raceActive)return;raceActive=false;data.coins+=50;save();
+ $("resultTitle").textContent="🏆 YOU WIN!";$("resultText").innerHTML="You survived Hide & Seek!<br><br>🪙 Reward: <b>50 coins</b>";
+ $("againButton").textContent="PLAY AGAIN";$("againButton").onclick=()=>startWorld("hide");$("resultBox").style.display="flex";
 }
-
 function nitro(){
  if(!raceActive||raceFinished||nitroCount<=0)return;
- nitroCount--;nitroUntil=performance.now()+3000;
- $("nitroButton").textContent="⚡ NITRO ("+nitroCount+")";
+ nitroCount--;nitroUntil=performance.now()+3000;$("nitroButton").textContent="⚡ NITRO ("+nitroCount+")";
  $("gameMessage").textContent="NITRO BOOST ACTIVATED!";
 }
-
-function recordFinish(id){
- if(!finishOrder.includes(id))finishOrder.push(id);
-}
-
+function recordFinish(id){if(!finishOrder.includes(id))finishOrder.push(id)}
 function finishPlayer(){
  if(raceFinished)return;
- raceFinished=true;raceActive=false;recordFinish("player");
- const place=finishOrder.indexOf("player")+1;
- const prize=place===1?100:place===2?50:place===3?30:0;
- data.coins=Math.min(1000,data.coins+prize);save();
- $("resultTitle").textContent=place===1?"🥇 FIRST PLACE!":
- place===2?"🥈 SECOND PLACE!":place===3?"🥉 THIRD PLACE!":"🏁 RACE FINISHED!";
- $("resultText").innerHTML="Your position: <b>"+place+"</b><br><br>Prize earned: <b>"+prize+" coins</b><br>🥇 First: 100 coins<br>🥈 Second: 50 coins<br>🥉 Third: 30 coins";
- $("againButton").onclick=()=>startWorld("race");
- $("resultBox").style.display="flex";
+ raceFinished=true;raceActive=false;
+ if(roomId&&currentUser){
+  const event={kind:"finish",userId:currentUser.id,name:data.name||"Player",finishedAt:Date.now()};
+  receiveFinish(event);
+  if(raceChannel)raceChannel.send({type:"broadcast",event:"race",payload:event});
+  const place=finishOrder.indexOf(currentUser.id)+1;
+  const prize=place===1?100:place===2?50:place===3?30:0;
+  data.coins=Math.min(1000,data.coins+prize);save();
+  $("resultTitle").textContent=place===1?"🥇 FIRST PLACE!":place===2?"🥈 SECOND PLACE!":"🏁 RACE FINISHED!";
+  $("resultText").innerHTML="Your position: <b>"+place+"</b><br><br>Prize earned: <b>"+prize+" coins</b>";
+ }else{
+  recordFinish("player");const place=finishOrder.indexOf("player")+1;
+  const prize=place===1?100:place===2?50:place===3?30:0;
+  data.coins=Math.min(1000,data.coins+prize);save();
+  $("resultTitle").textContent=place===1?"🥇 FIRST PLACE!":place===2?"🥈 SECOND PLACE!":place===3?"🥉 THIRD PLACE!":"🏁 RACE FINISHED!";
+  $("resultText").innerHTML="Your position: <b>"+place+"</b><br><br>Prize earned: <b>"+prize+" coins</b><br>🥇 First: 100 coins<br>🥈 Second: 50 coins<br>🥉 Third: 30 coins";
+ }
+ $("againButton").onclick=()=>startWorld("race");$("resultBox").style.display="flex";
 }
 
 function updateMiniMap(){
  $("mapBots").innerHTML="";
- const playerY=94-(distance/TRACK_LENGTH)*82;
- $("mapPlayer").style.top=Math.max(12,Math.min(94,playerY))+"%";
+ const playerY=94-(distance/TRACK_LENGTH)*82;$("mapPlayer").style.top=Math.max(12,Math.min(94,playerY))+"%";
  bots.forEach((bot,i)=>{
-  const dot=document.createElement("div");
-  dot.className="mapDot";
+  const dot=document.createElement("div");dot.className="mapDot";
   dot.style.background="#"+botColors[i].toString(16).padStart(6,"0");
   dot.style.left=(50+[-10,-5,5,10,0][i])+"%";
-  dot.style.top=Math.max(12,94-(bot.progress/TRACK_LENGTH)*82)+"%";
-  $("mapBots").appendChild(dot);
+  dot.style.top=Math.max(12,94-(bot.progress/TRACK_LENGTH)*82)+"%";$("mapBots").appendChild(dot);
  });
 }
-
 function updateRace(dt,time){
  if(!raceActive)return;
- let targetSpeed=keys.up?42:0;
- if(time<nitroUntil)targetSpeed=58;
- if(keys.down)targetSpeed=0;
- if(speed<targetSpeed)speed=Math.min(targetSpeed,speed+28*dt);
- else speed=Math.max(targetSpeed,speed-40*dt);
- if(keys.left)playerCar.position.x-=12*dt;
- if(keys.right)playerCar.position.x+=12*dt;
+ let targetSpeed=keys.up?42:0;if(time<nitroUntil)targetSpeed=58;if(keys.down)targetSpeed=0;
+ if(speed<targetSpeed)speed=Math.min(targetSpeed,speed+28*dt);else speed=Math.max(targetSpeed,speed-40*dt);
+ if(keys.left)playerCar.position.x-=12*dt;if(keys.right)playerCar.position.x+=12*dt;
  playerCar.position.x=Math.max(-7,Math.min(7,playerCar.position.x));
  playerCar.rotation.z=keys.left?.12:keys.right?-.12:0;
- distance+=speed*dt;
- playerCar.position.z=5-distance;
-
+ distance+=speed*dt;playerCar.position.z=5-distance;
  bots.forEach((bot,i)=>{
-  if(bot.finished)return;
-  bot.progress+=bot.maxSpeed*dt;
-  if(bot.progress>=TRACK_LENGTH){
-   bot.progress=TRACK_LENGTH;bot.finished=true;recordFinish("bot"+i);
-  }
-  bot.mesh.position.z=7+i*3-bot.progress;
-  bot.mesh.position.x=bot.lane+Math.sin(time/1000+i)*.35;
+  if(bot.finished)return;bot.progress+=bot.maxSpeed*dt;
+  if(bot.progress>=TRACK_LENGTH){bot.progress=TRACK_LENGTH;bot.finished=true;recordFinish("bot"+i)}
+  bot.mesh.position.z=7+i*3-bot.progress;bot.mesh.position.x=bot.lane+Math.sin(time/1000+i)*.35;
  });
- lines.forEach(line=>{
-  line.position.z+=speed*dt;
-  if(line.position.z>playerCar.position.z+30)line.position.z-=1200;
- });
- trees.forEach(tree=>{
-  tree.position.z+=speed*dt;
-  if(tree.position.z>playerCar.position.z+30)tree.position.z-=1200;
- });
+ lines.forEach(line=>{line.position.z+=speed*dt;if(line.position.z>playerCar.position.z+30)line.position.z-=1200});
+ trees.forEach(tree=>{tree.position.z+=speed*dt;if(tree.position.z>playerCar.position.z+30)tree.position.z-=1200});
  if(distance>=TRACK_LENGTH)finishPlayer();
  $("raceHud").textContent="🏁 "+Math.floor(Math.min(distance,1000))+" / 1000m · "+Math.floor(speed*4)+" km/h";
  updateMiniMap();
- camera.position.x+=(playerCar.position.x*.45-camera.position.x)*dt*4;
- camera.position.y=6;
- camera.position.z=playerCar.position.z+12;
- camera.lookAt(playerCar.position.x,1,playerCar.position.z-10);
+ camera.position.x+=(playerCar.position.x*.45-camera.position.x)*dt*4;camera.position.y=6;
+ camera.position.z=playerCar.position.z+12;camera.lookAt(playerCar.position.x,1,playerCar.position.z-10);
 }
-
 function updateAdventure(dt){
  const movement=10*dt;
- if(keys.left)playerCar.position.x-=movement;
- if(keys.right)playerCar.position.x+=movement;
- if(keys.up)playerCar.position.z-=movement;
- if(keys.down)playerCar.position.z+=movement;
- camera.position.set(playerCar.position.x,6,playerCar.position.z+12);
- camera.lookAt(playerCar.position.x,1,playerCar.position.z-5);
+ if(keys.left)playerCar.position.x-=movement;if(keys.right)playerCar.position.x+=movement;
+ if(keys.up)playerCar.position.z-=movement;if(keys.down)playerCar.position.z+=movement;
+ camera.position.set(playerCar.position.x,6,playerCar.position.z+12);camera.lookAt(playerCar.position.x,1,playerCar.position.z-5);
 }
-
 function updateHealth(){
  $("healthText").textContent="❤️ Health: "+Math.max(0,Math.floor(health));
  $("healthFill").style.width=Math.max(0,health)+"%";
  $("zombieHud").textContent="🧟 Zombies: "+zombies.length+" | Kills: "+zombieKills;
 }
-
 function spawnZombie(){
- if(zombies.length>=18)return;
- const zombie=makeZombie();
+ if(zombies.length>=18)return;const zombie=makeZombie();
  const angle=Math.random()*Math.PI*2,radius=18+Math.random()*15;
- zombie.position.set(playerCar.position.x+Math.cos(angle)*radius,0,
- playerCar.position.z+Math.sin(angle)*radius);
+ zombie.position.set(playerCar.position.x+Math.cos(angle)*radius,0,playerCar.position.z+Math.sin(angle)*radius);
 }
-
 function attackZombie(){
  if(world!=="zombie"||health<=0||zombieAttackCooldown>0)return;
  zombieAttackCooldown=.55;let killed=0;
  zombies.forEach(zombie=>{
-  const dx=zombie.position.x-playerCar.position.x;
-  const dz=zombie.position.z-playerCar.position.z;
+  const dx=zombie.position.x-playerCar.position.x,dz=zombie.position.z-playerCar.position.z;
   if(Math.hypot(dx,dz)<6){
    zombie.userData.health=(zombie.userData.health||1)-1;
-   if(zombie.userData.health<=0){
-    scene.remove(zombie);zombie.dead=true;zombieKills++;killed++;
-    data.coins+=10;
-   }
+   if(zombie.userData.health<=0){scene.remove(zombie);zombie.dead=true;zombieKills++;killed++;data.coins+=10}
   }
  });
  zombies=zombies.filter(z=>!z.dead);
- if(killed>0){
-  save();$("gameMessage").textContent="🪙 Zombie defeated! +"+(killed*10)+" coins";
- }else $("gameMessage").textContent="⚔️ No zombie close enough!";
+ if(killed>0){save();$("gameMessage").textContent="🪙 Zombie defeated! +"+(killed*10)+" coins"}
+ else $("gameMessage").textContent="⚔️ No zombie close enough!";
  updateHealth();
 }
-
 function damagePlayer(){
- if(damageCooldown>0)return;
- damageCooldown=1;health-=12;
- $("damageFlash").style.opacity="1";
- setTimeout(()=>$("damageFlash").style.opacity="0",180);
- updateHealth();
- if(health<=0)defeatZombieGame();
+ if(damageCooldown>0)return;damageCooldown=1;health-=12;
+ $("damageFlash").style.opacity="1";setTimeout(()=>$("damageFlash").style.opacity="0",180);
+ updateHealth();if(health<=0)defeatZombieGame();
 }
-
 function defeatZombieGame(){
  health=0;raceActive=false;updateHealth();
  $("resultTitle").textContent="💀 YOU WERE DEFEATED!";
  $("resultText").innerHTML="You survived for <b>"+Math.floor(survivalTime)+" seconds</b><br><br>Zombies defeated: <b>"+zombieKills+"</b><br>Better luck next time!";
- $("againButton").textContent="PLAY AGAIN";
- $("againButton").onclick=()=>startWorld("zombie");
- $("resultBox").style.display="flex";
- $("gameMessage").textContent="Game Over!";
+ $("againButton").textContent="PLAY AGAIN";$("againButton").onclick=()=>startWorld("zombie");
+ $("resultBox").style.display="flex";$("gameMessage").textContent="Game Over!";
 }
-
 function updateZombie(dt){
- if(health<=0)return;
- survivalTime+=dt;
- zombieAttackCooldown=Math.max(0,zombieAttackCooldown-dt);
- damageCooldown=Math.max(0,damageCooldown-dt);
- const move=10*dt;
- if(keys.left)playerCar.position.x-=move;
- if(keys.right)playerCar.position.x+=move;
- if(keys.up)playerCar.position.z-=move;
- if(keys.down)playerCar.position.z+=move;
- playerCar.position.x=Math.max(-28,Math.min(28,playerCar.position.x));
- playerCar.rotation.y=keys.left?.2:keys.right?-.2:0;
- zombieSpawnTimer+=dt;
- if(zombieSpawnTimer>3){zombieSpawnTimer=0;spawnZombie()}
+ if(health<=0)return;survivalTime+=dt;zombieAttackCooldown=Math.max(0,zombieAttackCooldown-dt);damageCooldown=Math.max(0,damageCooldown-dt);
+ const move=10*dt;if(keys.left)playerCar.position.x-=move;if(keys.right)playerCar.position.x+=move;
+ if(keys.up)playerCar.position.z-=move;if(keys.down)playerCar.position.z+=move;
+ playerCar.position.x=Math.max(-28,Math.min(28,playerCar.position.x));playerCar.rotation.y=keys.left?.2:keys.right?-.2:0;
+ zombieSpawnTimer+=dt;if(zombieSpawnTimer>3){zombieSpawnTimer=0;spawnZombie()}
  zombies.forEach(zombie=>{
-  const dx=playerCar.position.x-zombie.position.x;
-  const dz=playerCar.position.z-zombie.position.z;
-  const d=Math.hypot(dx,dz);
-  if(d>1.5){
-   const s=zombie.userData.speed*dt;
-   zombie.position.x+=(dx/d)*s;
-   zombie.position.z+=(dz/d)*s;
-   zombie.rotation.y=Math.atan2(dx,dz);
-  }else damagePlayer();
+  const dx=playerCar.position.x-zombie.position.x,dz=playerCar.position.z-zombie.position.z,d=Math.hypot(dx,dz);
+  if(d>1.5){const s=zombie.userData.speed*dt;zombie.position.x+=(dx/d)*s;zombie.position.z+=(dz/d)*s;zombie.rotation.y=Math.atan2(dx,dz)}
+  else damagePlayer();
  });
- camera.position.x+=(playerCar.position.x-camera.position.x)*dt*4;
- camera.position.y=7;camera.position.z=playerCar.position.z+12;
- camera.lookAt(playerCar.position.x,1.5,playerCar.position.z-6);
- $("gameMessage").textContent="⏱ Survival: "+Math.floor(survivalTime)+" seconds";
- updateHealth();
+ camera.position.x+=(playerCar.position.x-camera.position.x)*dt*4;camera.position.y=7;
+ camera.position.z=playerCar.position.z+12;camera.lookAt(playerCar.position.x,1.5,playerCar.position.z-6);
+ $("gameMessage").textContent="⏱ Survival: "+Math.floor(survivalTime)+" seconds";updateHealth();
 }
-
 function updateHideSeek(dt){
- if(!raceActive||hideCaught)return;
- hideTime-=dt;
- const moving=keys.left||keys.right||keys.up||keys.down;
- propMoving=!!(isHidden&&moving);
+ if(!raceActive||hideCaught)return;hideTime-=dt;
+ const moving=keys.left||keys.right||keys.up||keys.down;propMoving=!!(isHidden&&moving);
  const move=(isHidden?4.2:10)*dt;
- if(keys.left)playerCar.position.x-=move;
- if(keys.right)playerCar.position.x+=move;
- if(keys.up)playerCar.position.z-=move;
- if(keys.down)playerCar.position.z+=move;
- playerCar.position.x=Math.max(-32,Math.min(32,playerCar.position.x));
- playerCar.position.z=Math.max(-120,Math.min(25,playerCar.position.z));
+ if(keys.left)playerCar.position.x-=move;if(keys.right)playerCar.position.x+=move;
+ if(keys.up)playerCar.position.z-=move;if(keys.down)playerCar.position.z+=move;
+ playerCar.position.x=Math.max(-32,Math.min(32,playerCar.position.x));playerCar.position.z=Math.max(-120,Math.min(25,playerCar.position.z));
  hideSeekers.forEach(seeker=>{
   seeker.userData.pause=Math.max(0,seeker.userData.pause-dt);
-  const dx=seeker.userData.targetX-seeker.position.x;
-  const dz=seeker.userData.targetZ-seeker.position.z;
-  const d=Math.hypot(dx,dz);
-  if(d<2){
-   seeker.userData.pause=1.2+Math.random()*1.8;
-   seeker.userData.targetX=(Math.random()-.5)*58;
-   seeker.userData.targetZ=-115+Math.random()*135;
-  }else if(seeker.userData.pause<=0){
-   seeker.position.x+=(dx/d)*seeker.userData.speed*dt;
-   seeker.position.z+=(dz/d)*seeker.userData.speed*dt;
-   seeker.rotation.y=Math.atan2(dx,dz);
-  }
-  const near=Math.hypot(playerCar.position.x-seeker.position.x,
-  playerCar.position.z-seeker.position.z);
+  const dx=seeker.userData.targetX-seeker.position.x,dz=seeker.userData.targetZ-seeker.position.z,d=Math.hypot(dx,dz);
+  if(d<2){seeker.userData.pause=1.2+Math.random()*1.8;seeker.userData.targetX=(Math.random()-.5)*58;seeker.userData.targetZ=-115+Math.random()*135}
+  else if(seeker.userData.pause<=0){seeker.position.x+=(dx/d)*seeker.userData.speed*dt;seeker.position.z+=(dz/d)*seeker.userData.speed*dt;seeker.rotation.y=Math.atan2(dx,dz)}
+  const near=Math.hypot(playerCar.position.x-seeker.position.x,playerCar.position.z-seeker.position.z);
   if(near<(!isHidden?8:(propMoving?7:2.4))){
-   hideCaught=true;raceActive=false;
-   $("resultTitle").textContent="😵 YOU WERE FOUND!";
-   $("resultText").innerHTML=isHidden&&!propMoving?
-   "A seeker inspected your hiding spot! Try another object or location.":
-   "The seekers spotted you moving! Become an object and stay still.";
-   $("againButton").textContent="TRY AGAIN";
-   $("againButton").onclick=()=>startWorld("hide");
-   $("resultBox").style.display="flex";
+   hideCaught=true;raceActive=false;$("resultTitle").textContent="😵 YOU WERE FOUND!";
+   $("resultText").innerHTML=isHidden&&!propMoving?"A seeker inspected your hiding spot! Try another object or location.":"The seekers spotted you moving! Become an object and stay still.";
+   $("againButton").textContent="TRY AGAIN";$("againButton").onclick=()=>startWorld("hide");$("resultBox").style.display="flex";
   }
  });
- camera.position.x+=(playerCar.position.x-camera.position.x)*dt*3;
- camera.position.y=7;camera.position.z=playerCar.position.z+13;
- camera.lookAt(playerCar.position.x,1.4,playerCar.position.z-6);
+ camera.position.x+=(playerCar.position.x-camera.position.x)*dt*3;camera.position.y=7;
+ camera.position.z=playerCar.position.z+13;camera.lookAt(playerCar.position.x,1.4,playerCar.position.z-6);
  $("gameInfo").textContent="⏱ Time left: "+Math.max(0,Math.ceil(hideTime))+"s";
- $("gameMessage").textContent=!isHidden?"Choose an object to disguise yourself!":
- propMoving?"⚠️ You are moving! Seekers may spot you!":
- "🫥 Disguised as "+hidePropType+" — stay still!";
+ $("gameMessage").textContent=!isHidden?"Choose an object to disguise yourself!":propMoving?"⚠️ You are moving! Seekers may spot you!":"🫥 Disguised as "+hidePropType+" — stay still!";
  if(hideTime<=0)winHideSeek();
 }
 
 function animate(time){
  if($("game").style.display==="none")return;
- const dt=Math.min((time-lastTime)/1000,.05);
- lastTime=time;
+ const dt=Math.min((time-lastTime)/1000,.05);lastTime=time;
  if(world==="race")updateRace(dt,time);
  else if(world==="zombie")updateZombie(dt);
  else if(world==="hide")updateHideSeek(dt);
@@ -968,312 +855,31 @@ function animate(time){
  if(renderer)renderer.render(scene,camera);
  animationId=requestAnimationFrame(animate);
 }
-
 function exitGame(){
- $("game").style.display="none";
- raceActive=false;countdownActive=false;keys={};
+ $("game").style.display="none";raceActive=false;countdownActive=false;keys={};
  if(animationId)cancelAnimationFrame(animationId);
 }
-
 document.addEventListener("keydown",e=>{
- const map={ArrowUp:"up",w:"up",ArrowDown:"down",s:"down",
- ArrowLeft:"left",a:"left",ArrowRight:"right",d:"right"};
- if(map[e.key])keys[map[e.key]]=true;
- if(e.key==="Shift")nitro();
- if(e.code==="Space"){e.preventDefault();attackZombie()}
+ const map={ArrowUp:"up",w:"up",ArrowDown:"down",s:"down",ArrowLeft:"left",a:"left",ArrowRight:"right",d:"right"};
+ if(map[e.key])keys[map[e.key]]=true;if(e.key==="Shift")nitro();if(e.code==="Space"){e.preventDefault();attackZombie()}
 });
-
 document.addEventListener("keyup",e=>{
- const map={ArrowUp:"up",w:"up",ArrowDown:"down",s:"down",
- ArrowLeft:"left",a:"left",ArrowRight:"right",d:"right"};
+ const map={ArrowUp:"up",w:"up",ArrowDown:"down",s:"down",ArrowLeft:"left",a:"left",ArrowRight:"right",d:"right"};
  if(map[e.key])keys[map[e.key]]=false;
 });
-
 document.querySelectorAll("[data-control]").forEach(button=>{
  const key=button.dataset.control;
- button.addEventListener("pointerdown",e=>{
-  e.preventDefault();keys[key]=true;button.setPointerCapture(e.pointerId);
- });
+ button.addEventListener("pointerdown",e=>{e.preventDefault();keys[key]=true;button.setPointerCapture(e.pointerId)});
  function release(){keys[key]=false}
- button.addEventListener("pointerup",release);
- button.addEventListener("pointercancel",release);
- button.addEventListener("lostpointercapture",release);
+ button.addEventListener("pointerup",release);button.addEventListener("pointercancel",release);button.addEventListener("lostpointercapture",release);
 });
-
 window.addEventListener("resize",()=>{
  if(renderer&&camera&&$("game").style.display!=="none"){
-  camera.aspect=innerWidth/(innerHeight-60);
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth,innerHeight-60);
+  camera.aspect=innerWidth/(innerHeight-(innerWidth<=600?55:60));camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight-(innerWidth<=600?55:60));
  }
 });
-
 save();
 </script>
-
-<script>
-/* RAX REAL-TIME MULTIPLAYER RACING UPDATE */
-
-let raxRaceChannel = null;
-let raxRaceHostId = null;
-let raxRaceStartTimer = null;
-let raxRaceCountdownTimer = null;
-let raxRaceStartedAt = 0;
-let raxRaceFinishRecords = [];
-let raxOriginalEnterRoom = enterRoom;
-let raxOriginalLeaveRoom = leaveRoom;
-let raxOriginalStartWorld = startWorld;
-let raxOriginalStartRace = startRace;
-let raxOriginalFinishPlayer = finishPlayer;
-
-/* Connect race broadcast channel */
-enterRoom = async function(room, name) {
-  await raxOriginalEnterRoom(room, name);
-
-  raxRaceHostId = room.created_by;
-  raxRaceFinishRecords = [];
-
-  if (raxRaceChannel) {
-    await sb.removeChannel(raxRaceChannel);
-  }
-
-  raxRaceChannel = sb.channel("rax-shared-race-" + room.id);
-
-  raxRaceChannel
-    .on("broadcast", { event: "race" }, message => {
-      const event = message.payload;
-
-      if (!event) return;
-
-      if (event.kind === "start") {
-        scheduleRaxRace(event.startAt);
-      }
-
-      if (event.kind === "finish") {
-        receiveRaxFinish(event);
-      }
-    })
-    .subscribe(status => {
-      if (status === "SUBSCRIBED") {
-        onlineMessage("Connected! Multiplayer Racing Ready 🏁");
-      }
-    });
-};
-
-/* Leave race channel too */
-leaveRoom = async function(showMessage = true) {
-  if (raxRaceChannel) {
-    await sb.removeChannel(raxRaceChannel);
-    raxRaceChannel = null;
-  }
-
-  raxRaceHostId = null;
-  raxRaceFinishRecords = [];
-
-  if (raxRaceStartTimer) clearTimeout(raxRaceStartTimer);
-  if (raxRaceCountdownTimer) clearInterval(raxRaceCountdownTimer);
-
-  await raxOriginalLeaveRoom(showMessage);
-};
-
-/* Start race world */
-startWorld = function(mode) {
-  raxOriginalStartWorld(mode);
-
-  if (mode === "race" && roomId) {
-    // Online race mein computer bots nahi honge.
-    bots.forEach(bot => scene.remove(bot.mesh));
-    bots = [];
-
-    $("startDescription").textContent =
-      "Race against your online friend!";
-
-    $("racePrizes").innerHTML =
-      "🏁 First player to finish wins!";
-
-    if (currentUser && currentUser.id !== raxRaceHostId) {
-      $("startButton").textContent = "WAITING FOR HOST";
-    } else {
-      $("startButton").textContent = "START ONLINE RACE";
-    }
-  }
-};
-
-/* Shared countdown */
-function scheduleRaxRace(startAt) {
-  if (world !== "race") return;
-
-  if (raxRaceStartTimer) clearTimeout(raxRaceStartTimer);
-  if (raxRaceCountdownTimer) clearInterval(raxRaceCountdownTimer);
-
-  raceActive = false;
-  raceFinished = false;
-  countdownActive = true;
-  distance = 0;
-  speed = 0;
-  finishOrder = [];
-  raxRaceFinishRecords = [];
-
-  $("startOverlay").style.display = "flex";
-  $("startButton").disabled = true;
-  $("startButton").textContent = "RACE STARTING...";
-
-  raxRaceStartedAt = startAt;
-
-  function showCountdown() {
-    const remaining = startAt - Date.now();
-
-    if (remaining <= 0) {
-      $("countdown").textContent = "GO!";
-      clearInterval(raxRaceCountdownTimer);
-
-      raxRaceStartTimer = setTimeout(() => {
-        $("countdown").textContent = "";
-        $("startOverlay").style.display = "none";
-        $("startButton").disabled = false;
-        countdownActive = false;
-        raceActive = true;
-        raceFinished = false;
-        $("gameMessage").textContent = "🏁 RACE STARTED!";
-      }, Math.max(0, remaining + 100));
-
-      return;
-    }
-
-    $("countdown").textContent =
-      String(Math.ceil(remaining / 1000));
-  }
-
-  showCountdown();
-  raxRaceCountdownTimer = setInterval(showCountdown, 100);
-}
-
-/* Host starts the same race for everyone */
-startRace = async function() {
-  if (world === "hide") {
-    return startHideSeek();
-  }
-
-  if (!roomId) {
-    return raxOriginalStartRace();
-  }
-
-  if (!raxRaceChannel || !currentUser) {
-    $("gameMessage").textContent =
-      "Online connection is not ready!";
-    return;
-  }
-
-  if (currentUser.id !== raxRaceHostId) {
-    $("gameMessage").textContent =
-      "Waiting for the room host to start the race!";
-    return;
-  }
-
-  if (countdownActive || raceActive) return;
-
-  const startAt = Date.now() + 4500;
-
-  const event = {
-    kind: "start",
-    startAt: startAt
-  };
-
-  scheduleRaxRace(startAt);
-
-  const result = await raxRaceChannel.send({
-    type: "broadcast",
-    event: "race",
-    payload: event
-  });
-
-  if (result && result.status === "error") {
-    $("gameMessage").textContent =
-      "Could not send race start. Please try again.";
-  }
-};
-
-/* Shared finish records */
-function receiveRaxFinish(event) {
-  if (!event.userId) return;
-
-  if (raxRaceFinishRecords.some(item =>
-    item.userId === event.userId
-  )) return;
-
-  raxRaceFinishRecords.push({
-    userId: event.userId,
-    name: event.name || "Player",
-    finishedAt: event.finishedAt
-  });
-
-  raxRaceFinishRecords.sort(
-    (a, b) => a.finishedAt - b.finishedAt
-  );
-
-  finishOrder = raxRaceFinishRecords.map(item => item.userId);
-
-  const winner = raxRaceFinishRecords[0];
-
-  if (winner) {
-    $("gameMessage").textContent =
-      "🏁 " + winner.name + " finished!";
-  }
-}
-
-/* Online finish */
-finishPlayer = async function() {
-  if (!roomId) {
-    return raxOriginalFinishPlayer();
-  }
-
-  if (raceFinished || !currentUser) return;
-
-  raceFinished = true;
-  raceActive = false;
-
-  const event = {
-    kind: "finish",
-    userId: currentUser.id,
-    name: data.name || "Player",
-    finishedAt: Date.now()
-  };
-
-  receiveRaxFinish(event);
-
-  if (raxRaceChannel) {
-    await raxRaceChannel.send({
-      type: "broadcast",
-      event: "race",
-      payload: event
-    });
-  }
-
-  const place = finishOrder.indexOf(currentUser.id) + 1;
-  const prize = place === 1 ? 100 :
-                place === 2 ? 50 :
-                place === 3 ? 30 : 0;
-
-  data.coins = Math.min(1000, data.coins + prize);
-  save();
-
-  $("resultTitle").textContent =
-    place === 1 ? "🥇 FIRST PLACE!" :
-    place === 2 ? "🥈 SECOND PLACE!" :
-    "🏁 RACE FINISHED!";
-
-  $("resultText").innerHTML =
-    "Your position: <b>" + place +
-    "</b><br><br>Prize earned: <b>" +
-    prize + " coins</b>";
-
-  $("againButton").textContent = "PLAY AGAIN";
-  $("againButton").onclick = () => startWorld("race");
-  $("resultBox").style.display = "flex";
-};
-
-</script>
-</body>
-</html>
 </body>
 </html>
