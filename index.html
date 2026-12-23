@@ -880,6 +880,239 @@ window.addEventListener("resize",()=>{
  }
 });
 save();
+
+// ===== RAX ONLINE 5 ROUND CHAMPIONSHIP =====
+let raxRound = 1;
+let raxRoundScores = {};
+let raxRoundFinished = false;
+let raxRoundTimer = null;
+
+function raxShowRound(){
+  $("gameMessage").textContent =
+    "🏁 ONLINE CHAMPIONSHIP · ROUND " + raxRound + " / 5";
+}
+
+async function startRace(){
+  if(world==="hide"){startHideSeek();return}
+  if(countdownActive||raceActive)return;
+
+  if(roomId){
+    if(!raceChannel||!raceSubscribed){
+      $("gameMessage").textContent="Online connection is not ready. Wait a moment.";
+      return;
+    }
+    if(currentUser?.id!==raceHostId){
+      $("gameMessage").textContent="Waiting for the host to start!";
+      return;
+    }
+
+    if(raxRound===1){
+      raxRoundScores={};
+      finishRecords=[];
+    }
+
+    const startAt=Date.now()+5000;
+    scheduleOnlineRace(startAt);
+
+    const {error}=await raceChannel.send({
+      type:"broadcast",
+      event:"race",
+      payload:{kind:"start",startAt}
+    });
+
+    if(error)$("gameMessage").textContent="Start error: "+error.message;
+    return;
+  }
+
+  countdownActive=true;
+  $("startButton").disabled=true;
+  for(const n of ["3","2","1","GO!"]){
+    $("countdown").textContent=n;
+    await new Promise(resolve=>setTimeout(resolve,800));
+  }
+  $("countdown").textContent="";
+  $("startOverlay").style.display="none";
+  $("startButton").disabled=false;
+  countdownActive=false;
+  raceActive=true;
+  $("gameMessage").textContent="🏁 GO! Beat the drivers!";
+}
+
+function scheduleOnlineRace(startAt){
+  if(world!=="race")return;
+
+  raceActive=false;
+  raceFinished=false;
+  raxRoundFinished=false;
+  countdownActive=true;
+  distance=0;
+  speed=0;
+  finishOrder=[];
+  finishRecords=[];
+
+  if(playerCar)playerCar.position.set(0,0,5);
+
+  $("startOverlay").style.display="flex";
+  $("resultBox").style.display="none";
+  $("startButton").disabled=true;
+  $("startButton").textContent="ROUND "+raxRound+" STARTING...";
+  $("startTitle").textContent="🏆 ROUND "+raxRound+" / 5";
+  $("startDescription").textContent="Get ready for the next online race!";
+
+  if(raxRoundTimer)clearInterval(raxRoundTimer);
+
+  const show=()=>{
+    const remaining=startAt-Date.now();
+
+    if(remaining<=0){
+      $("countdown").textContent="GO!";
+      clearInterval(raxRoundTimer);
+
+      setTimeout(()=>{
+        $("countdown").textContent="";
+        $("startOverlay").style.display="none";
+        $("startButton").disabled=false;
+        countdownActive=false;
+        raceActive=true;
+        raceFinished=false;
+        raxShowRound();
+      },Math.max(0,remaining+100));
+    }else{
+      $("countdown").textContent=String(Math.ceil(remaining/1000));
+    }
+  };
+
+  raxRoundTimer=setInterval(show,100);
+  show();
+}
+
+function receiveFinish(event){
+  if(!event.userId||raxRoundFinished)return;
+
+  raxRoundFinished=true;
+  raceActive=false;
+  raceFinished=true;
+  countdownActive=false;
+
+  const winnerName=event.name||"Player";
+  raxRoundScores[event.userId]=
+    (raxRoundScores[event.userId]||0)+1;
+
+  $("resultBox").style.display="flex";
+  $("resultTitle").textContent="🏁 ROUND "+raxRound+" FINISHED!";
+  $("resultText").innerHTML=
+    "<b>"+winnerName+"</b> won Round "+raxRound+"!<br><br>"+
+    "🏆 Score:<br>"+
+    Object.entries(raxRoundScores).map(([id,score])=>{
+      const name=id===currentUser?.id?
+        (data.name||"You"):
+        (onlineRows[id]?.player_name||"Opponent");
+      return name+": "+score+" round wins";
+    }).join("<br>")+
+    "<br><br>Rounds remaining: "+(5-raxRound);
+
+  if(raxRound<5){
+    $("againButton").textContent=
+      currentUser?.id===raceHostId?"NEXT ROUND":"WAITING FOR HOST";
+    $("againButton").disabled=currentUser?.id!==raceHostId;
+
+    if(currentUser?.id===raceHostId){
+      setTimeout(()=>{
+        if(raxRoundFinished&&raxRound<5){
+          raxRound++;
+          const startAt=Date.now()+6000;
+          scheduleOnlineRace(startAt);
+          raceChannel?.send({
+            type:"broadcast",
+            event:"race",
+            payload:{kind:"start",startAt}
+          });
+        }
+      },6000);
+    }
+  }else{
+    const scores=Object.entries(raxRoundScores);
+    scores.sort((a,b)=>b[1]-a[1]);
+    const champion=scores[0];
+
+    $("resultTitle").textContent="🏆 CHAMPIONSHIP FINISHED!";
+
+    const championName=champion?
+      (champion[0]===currentUser?.id?
+        (data.name||"Player"):
+        (onlineRows[champion[0]]?.player_name||"Opponent")):
+      "No winner";
+
+    $("resultText").innerHTML=
+      "👑 CHAMPION: <b>"+championName+"</b><br><br>"+
+      "Final Score:<br>"+
+      scores.map(([id,score])=>{
+        const name=id===currentUser?.id?
+          (data.name||"You"):
+          (onlineRows[id]?.player_name||"Opponent");
+        return name+": "+score+" wins";
+      }).join("<br>");
+
+    if(champion&&champion[0]===currentUser?.id){
+      data.coins=Math.min(1000,data.coins+200);
+      save();
+      $("resultText").innerHTML+="<br><br>🪙 Championship Reward: 200 Coins!";
+    }
+
+    $("againButton").textContent="PLAY AGAIN";
+    $("againButton").disabled=false;
+    $("againButton").onclick=()=>{
+      raxRound=1;
+      raxRoundScores={};
+      startWorld("race");
+    };
+  }
+}
+
+function finishPlayer(){
+  if(raceFinished)return;
+
+  if(roomId&&currentUser){
+    raceFinished=true;
+    raceActive=false;
+
+    const event={
+      kind:"finish",
+      userId:currentUser.id,
+      name:data.name||"Player",
+      finishedAt:Date.now()
+    };
+
+    receiveFinish(event);
+
+    raceChannel?.send({
+      type:"broadcast",
+      event:"race",
+      payload:event
+    });
+    return;
+  }
+
+  raceFinished=true;
+  raceActive=false;
+  recordFinish("player");
+  const place=finishOrder.indexOf("player")+1;
+  const prize=place===1?100:place===2?50:place===3?30:0;
+  data.coins=Math.min(1000,data.coins+prize);
+  save();
+
+  $("resultTitle").textContent=
+    place===1?"🥇 FIRST PLACE!":
+    place===2?"🥈 SECOND PLACE!":
+    place===3?"🥉 THIRD PLACE!":"🏁 RACE FINISHED!";
+
+  $("resultText").innerHTML=
+    "Your position: <b>"+place+"</b><br><br>"+
+    "Prize earned: <b>"+prize+" coins</b>";
+
+  $("againButton").onclick=()=>startWorld("race");
+  $("resultBox").style.display="flex";
+}
 </script>
 </body>
 </html>
